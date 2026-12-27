@@ -5,6 +5,8 @@ of CA is named after it.
 
   moore_families     families of 512-entry Moore rules (dead, static, complex, slow, ...),
                      their pools and traits
+  rule_search        a long, wide search for more Moore rules, on every core
+  rule_database      choosing an even spread of the rules it finds, to a given size
   hierarchy_designs  hierarchical CAs described by Moore families (Design) and one rule
                      draw of them (Instance)
   cityscape          the reference cityscape, its design and profile, and the bands

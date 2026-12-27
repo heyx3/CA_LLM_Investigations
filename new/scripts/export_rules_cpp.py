@@ -1,7 +1,8 @@
-"""Write the rule pools (data/rule_pools.npz) as C++ source files, to be compiled into
-a C++ project.
+"""Write rule families as C++ source files, to be compiled into a C++ project: the rule
+pools (data/rule_pools.npz), or a database chosen from a search (search_rules.py).
 
     python scripts/export_rules_cpp.py                          # -> out/rule_database/
+    python scripts/export_rules_cpp.py --database out/rule_search/database.npz
     python scripts/export_rules_cpp.py --out ../MyGame/Source
     python scripts/export_rules_cpp.py --families dead static complex slow
 
@@ -10,27 +11,25 @@ HierarchicalMooreRuleDatabase:
 
     HierarchicalMooreRuleDatabase.h     what other code includes: the structs, the array
                                         sizes, RuleFamilies (each family's name, and
-                                        where its rules sit in RuleBanks), and the
-                                        declaration of RuleBanks
-    HierarchicalMooreRuleDatabase.cpp   defines RuleBanks: every rule's 512 bits and its
-                                        raw traits (not the 0-1 sliders; see
-                                        studies/moore_families.py)
-    HierarchicalMooreRuleDatabase.inl   the elements of RuleBanks, for the .cpp only
+                                        where its rules sit), and GetRuleBank(i), which
+                                        unpacks one rule
+    HierarchicalMooreRuleDatabase.cpp   defines the two arrays of packed data
+    HierarchicalMooreRuleDatabase.inl   the elements of those arrays, for the .cpp only
 
-Bits[i] is the new state for pattern i = own * 256 + neighbour byte (rulesets/life.py).
-A trait with no value (a rule that leaves nothing alive has no spindly cells to count)
-is written as -1.
+Each rule is eight 64-bit words of RuleBankBits (one line of the .inl) and one 32-bit
+number of RuleBankTraits.  Bit i % 64 of word i // 64 is the new state for pattern
+i = own * 256 + neighbour byte (rulesets/life.py).  The number holds the raw traits (not
+the 0-1 sliders; see studies/moore_families.py), one per byte, first trait lowest: 0-254
+stands for 0-1, and 255 for no value (a rule that leaves nothing alive has no spindly
+cells to count).
 
-Each rule is one CAHRD(...) line ("CA Hierarchical Ruleset Definition"), a macro of the
-.cpp: the bits as eight hex words, lowest first, then the traits in order.  The .cpp
-leaves the .inl out when it is read by an IDE's code analysis instead of a compiler, and
-the .inl is blank wherever CAHRD is not defined, so editors never parse the data.
+Plain arrays of numbers compile many times faster than an array of structs with a
+std::bitset each.  The .cpp leaves the .inl out when it is read by an IDE's code analysis
+instead of a compiler, and the .inl is blank unless one of its two parts is asked for, so
+editors never parse the data.
 
-The files need C++20.  The bits go through std::bit_cast.  C++23 can also build a
-std::bitset from its words with constexpr shifts and ors, but doing so for every pool
-rule exceeds the default constant-evaluation limits of MSVC and Clang.  bit_cast relies
-on the library storing a bitset lowest word first, which the header checks with a
-static_assert.
+The files need C++20, for std::bit_cast.  It relies on the library storing a bitset
+lowest word first, which the header checks with a static_assert.
 """
 import argparse
 import sys
@@ -41,9 +40,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from ca3d.studies import moore_families          # noqa: E402
+from ca3d.studies import moore_families, rule_database     # noqa: E402
 
 NAME = 'HierarchicalMooreRuleDatabase'          # the namespace, and the files' name
+TRAIT_NONE = 255                                # the byte for a trait with no value
 
 # The files' text; @WORDS@ are filled in by `to_cpp`
 HEADER = """\
@@ -68,28 +68,48 @@ namespace @NAME@
         //    2 1 0
         std::bitset<512> Bits;
 
-        //Measured behavior, from 0 to 1.
+        //Measured behavior, from 0 to 1 in steps of 1/254.
         //Spindly is -1 if the rule leaves nothing alive to measure.
         float Density, Spindly, Activity;
     };
-
-    //The data is written as 64-bit words and bit_cast to a bitset,
-    //   which assumes that a bitset stores its lowest word and bit first.
-    static_assert(std::bit_cast<std::array<std::uint64_t, 8>>(std::bitset<512>{ 2 })[0] == 2,
-                  "std::bitset has an unexpected memory layout");
 
 
     inline constexpr std::uint32_t NRuleBanks = @N_BANKS@,
                                    NRuleFamilies = @N_FAMILIES@;
 
-    //Every rule, grouped by family.
-    extern const RuleBankData RuleBanks[NRuleBanks];
+    //The packed data for every rule, grouped by family.
+    //Use 'GetRuleBank()' to read it.
+    extern const std::uint64_t RuleBankBits[NRuleBanks][8];
+    extern const std::uint32_t RuleBankTraits[NRuleBanks];
+
+    //The words are bit_cast to a bitset,
+    //   which assumes that a bitset stores its lowest word and bit first.
+    static_assert(std::bit_cast<std::array<std::uint64_t, 8>>(std::bitset<512>{ 2 })[0] == 2,
+                  "std::bitset has an unexpected memory layout");
+
+    //Unpacks one rule, given its index from 0 to NRuleBanks-1.
+    inline RuleBankData GetRuleBank(std::uint32_t ruleIdx)
+    {
+        auto unpackTrait = [traits = RuleBankTraits[ruleIdx]](int byteIdx)
+        {
+            std::uint32_t value = (traits >> (8 * byteIdx)) & 0xff;
+            return (value == @NONE@) ? -1.0f : (value / 254.0f);
+        };
+
+        const auto& w = RuleBankBits[ruleIdx];
+        return {
+            std::bit_cast<std::bitset<512>>(std::array<std::uint64_t, 8>{
+                w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]
+            }),
+            unpackTrait(0), unpackTrait(1), unpackTrait(2)
+        };
+    }
 
 
     struct RuleFamilyRange
     {
         const char* Name;
-        std::uint32_t FirstIdx, Count; //Within 'RuleBanks'
+        std::uint32_t FirstIdx, Count; //Rule indices, for 'GetRuleBank()'
     };
 
     inline constexpr RuleFamilyRange RuleFamilies[NRuleFamilies] = {
@@ -110,22 +130,21 @@ namespace @NAME@
 //   add '-D_CLANGD=1' to the CompileFlags in your .clangd file.
 #if defined(__INTELLISENSE__) || defined(__RESHARPER__) || defined(__JETBRAINS_IDE__) || defined(_CLANGD)
 
-    constexpr RuleBankData RuleBanks[NRuleBanks] = { };
+    const std::uint64_t RuleBankBits[NRuleBanks][8] = { };
+    const std::uint32_t RuleBankTraits[NRuleBanks] = { };
 
 #else
 
-    //"CA Hierarchical Ruleset Definition": the bits as hex words (lowest first), then the traits.
-    #define CAHRD(W0, W1, W2, W3, W4, W5, W6, W7, density, spindly, activity) \\
-        { std::bit_cast<std::bitset<512>>(std::array<std::uint64_t, 8>{ \\
-              0x##W0##ull, 0x##W1##ull, 0x##W2##ull, 0x##W3##ull, \\
-              0x##W4##ull, 0x##W5##ull, 0x##W6##ull, 0x##W7##ull }), \\
-          density##f, spindly##f, activity##f },
-
-    constexpr RuleBankData RuleBanks[NRuleBanks] = {
+    const std::uint64_t RuleBankBits[NRuleBanks][8] = {
+        #define CAHRD_BITS
         #include "@NAME@.inl"
+        #undef CAHRD_BITS
     };
-
-    #undef CAHRD
+    const std::uint32_t RuleBankTraits[NRuleBanks] = {
+        #define CAHRD_TRAITS
+        #include "@NAME@.inl"
+        #undef CAHRD_TRAITS
+    };
 
 #endif
 }
@@ -133,37 +152,44 @@ namespace @NAME@
 
 ROWS = """\
 //Generated by scripts/export_rules_cpp.py; don't edit by hand.
-//The elements of 'RuleBanks', for @NAME@.cpp only.
-#ifdef CAHRD
-@ROWS@
+//The data of the "Cellular Automata Hierarchical Rule Definitions", for @NAME@.cpp only.
+#ifdef CAHRD_BITS
+@BITS@
+#endif
+#ifdef CAHRD_TRAITS
+@TRAITS@
 #endif
 """
 
 
-def macro_float(x):
-    """The shortest digits that, with an 'f' pasted on, read back as exactly the float32
-    `x`; -1 for NaN.  Always has a decimal point, as '0f' is not a C++ literal."""
-    text = '-1.' if np.isnan(x) else np.format_float_positional(np.float32(x), trim='.')
-    return text[1:] if text.startswith('0.') and text != '0.' else text
+def bits_row(table):
+    """A rule's eight words: entry i of the table is bit i % 64 of word i // 64."""
+    return ','.join(f'0x{int(w):x}' for w in np.packbits(table, bitorder='little').view('<u8')) + ','
 
 
-def macro_row(table, traits):
-    """One rule as a CAHRD line: entry i of the 512-entry table is bit i % 64 of word i // 64."""
-    words = np.packbits(table, bitorder='little').view('<u8')
-    return f'CAHRD({",".join([f"{int(w):x}" for w in words] + [macro_float(x) for x in traits])})'
+def pack_traits(traits):
+    """(N,) uint32 from (N, up to 4) traits: one byte each, the first lowest."""
+    traits = np.asarray(traits, np.float64)
+    steps = np.where(np.isnan(traits), TRAIT_NONE, np.rint(np.clip(np.nan_to_num(traits), 0, 1) * 254))
+    return (steps.astype(np.uint32) << (8 * np.arange(traits.shape[1], dtype=np.uint32))).sum(axis=1, dtype=np.uint32)
+
+
+def data_lines(tables, traits):
+    """The .inl's two parts for some rules: a line of words per rule, and lines of 16 traits."""
+    numbers = [f'0x{int(t):x},' for t in pack_traits(traits)]
+    return [bits_row(t) for t in tables], [''.join(numbers[i:i + 16]) for i in range(0, len(numbers), 16)]
 
 
 def to_cpp(pools, traits):
     """{file name: text} for {family: (N, 512) tables} and {family: {trait: (N,) values}}."""
-    rows, ranges, first = [], [], 0
+    ranges, first = [], 0
     for family, tables in pools.items():
-        rows.append(f'//{family}:')
-        values = zip(*(traits[family][t] for t in moore_families.TRAITS))
-        rows += [macro_row(table, row) for table, row in zip(tables, values)]
         ranges.append(f'        {{ "{family}", {first}, {len(tables)} }},')
         first += len(tables)
-    words = {'@NAME@': NAME, '@N_BANKS@': str(first), '@N_FAMILIES@': str(len(ranges)),
-             '@FAMILIES@': '\n'.join(ranges), '@ROWS@': '\n'.join(rows)}
+    values = [np.column_stack([traits[family][t] for t in moore_families.TRAITS]) for family in pools]
+    bits, numbers = data_lines(np.concatenate(list(pools.values())), np.concatenate(values))
+    words = {'@NAME@': NAME, '@N_BANKS@': str(first), '@N_FAMILIES@': str(len(ranges)), '@NONE@': str(TRAIT_NONE),
+             '@FAMILIES@': '\n'.join(ranges), '@BITS@': '\n'.join(bits), '@TRAITS@': '\n'.join(numbers)}
     files = {}
     for suffix, text in (('.h', HEADER), ('.cpp', SOURCE), ('.inl', ROWS)):
         for word, value in words.items():
@@ -172,22 +198,36 @@ def to_cpp(pools, traits):
     return files
 
 
+def write(folder, pools, traits):
+    """Write the three files; returns the size of the .inl in bytes."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in to_cpp(pools, traits).items():
+        (folder / name).write_text(text, encoding='utf-8', newline='\n')
+    return (folder / f'{NAME}.inl').stat().st_size
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, metavar='FOLDER', default=ROOT / 'out' / 'rule_database',
                         help='where to write the three files')
-    parser.add_argument('--families', nargs='+', choices=list(moore_families.FAMILIES), metavar='FAMILY',
-                        help=f'only these families, in this order (default: all of {", ".join(moore_families.FAMILIES)})')
+    parser.add_argument('--database', type=Path, metavar='FILE',
+                        help='a database written by search_rules.py (default: the rule pools)')
+    parser.add_argument('--families', nargs='+', metavar='FAMILY',
+                        help='only these families, in this order (default: all of them)')
     args = parser.parse_args()
 
-    pools = moore_families.load_pools()
-    traits = moore_families.load_traits(pools)
+    if args.database:
+        pools, traits = rule_database.load(args.database)
+    else:
+        pools = moore_families.load_pools()
+        traits = moore_families.load_traits(pools)
     if args.families:
+        absent = [f for f in args.families if f not in pools]
+        if absent:
+            parser.error(f'no family {", ".join(absent)}; there are {", ".join(pools)}')
         pools = {k: pools[k] for k in dict.fromkeys(args.families)}
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name, text in to_cpp(pools, traits).items():
-        (args.out / name).write_text(text, encoding='utf-8', newline='\n')
-    print(f'{sum(map(len, pools.values()))} rules in {len(pools)} families -> {args.out}')
+    size = write(args.out, pools, traits)
+    print(f'{sum(map(len, pools.values()))} rules in {len(pools)} families, .inl {size / 1e6:.2f} MB -> {args.out}')
 
 
 if __name__ == '__main__':

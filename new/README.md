@@ -78,6 +78,8 @@ specific to one kind of CA is named after it.
 | module | what it is |
 | --- | --- |
 | `moore_families.py` | families of 512-entry Moore rules (dead, static, complex, edge, slow, erode, grow, drift, frozen, glide), the pools new rules are drawn from, and each pool table's traits (density, spindly, activity) for drawing within slider limits |
+| `rule_search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, the metrics rules are told apart by, and `Settings`, its judgement calls |
+| `rule_database.py` | choosing which of those rules to keep: an even spread over what each family can do, plus an "unknown" family, to a given size; `Choices` holds its judgement calls |
 | `hierarchy_designs.py` | hierarchical CAs described by Moore families: a `Design` (which family each bank slot draws from, scales, schedule, rotation, coarse start) and an `Instance` (one rule draw of it: exact tables and start seed), and the two conventions for turning seeds into tables and starts |
 | `cityscape.py` | the reference cityscape (its rule tables and `make`), its `DESIGN`, `draw_banks` for new rule sets in its style, context plans, measured profile, and the bands other hierarchies are judged by |
 | `hierarchy_kinds.py` | new kinds of hierarchical scene (ziggurats, blooms, caves, helices, pagodas...): a hand-designed role for every layer, hand-built rule tables (`built_table`), a screen for boring draws, and the liked draws (`EXEMPLARS`) |
@@ -105,7 +107,10 @@ RGB; `PostFX`'s gamma makes display values at the end.
 Scripts: `render_scene.py` and `render_gallery.py` (images; both take saved-rule names),
 `find_rules.py` (rule search from the command line), `run_experiment.py` (the
 experiments; output to `out/experiments/`),
-`export_rules_cpp.py` (the rule pools and their traits as C++ source files; output to `out/rule_database/`),
+`search_rules.py` (search for more rules on every core, choose which to keep, write them as C++
+and report on them; output to `out/rule_search/`),
+`export_rules_cpp.py` (the rule pools, or a database made by `search_rules.py`, and their traits
+as C++ source files, compiled in; output to `out/rule_database/`),
 `render_boundary_growth.py` (contact sheets of Boundary Growth: varied rules of a family,
 chosen rules, or a parameter sweep; output to `out/boundary_growth/`).
 `search_double_spacetime.py`, `search_triplanar.py` and `blend_octaves.py` run the studies
@@ -141,6 +146,25 @@ Rotation turns every rule bank 90 degrees mid-run, changing the direction struct
 grow in. `RotateEvery(period)` turns at fixed intervals; `RotateOnDensityLadder` turns
 each time the coarsest layer's density has climbed another `delta`, so the turns come
 at irregular, seed-dependent heights. See [docs/CONCEPTS.md](docs/CONCEPTS.md) §5.
+
+## A bigger rule database
+
+`scripts/search_rules.py` searches far beyond the pools, on every core, and writes a
+database of any size:
+
+```bash
+python scripts/search_rules.py search --hours 8      # Ctrl+C stops it early; run again to continue
+python scripts/search_rules.py prune --mb 10         # -> out/rule_search/database.npz and cpp/
+python scripts/search_rules.py report                # coverage maps, sample renders
+```
+
+The search saves everything that is not noise. `prune` then judges a shortlist, and the
+rules of today's pools, from new random starts and deals a budget (the size of the C++ `.inl`) evenly over the density,
+spindliness and activity each family can reach; it can be repeated at other sizes without
+searching again. What counts as noise, how much of the budget "unknown" rules get and
+every other judgement call is a named setting: see `Settings` in `rule_search.py` and
+`Choices` in `rule_database.py`, and `--set NAME=VALUE`. The pools that scenes draw from
+(`data/rule_pools.npz`) are not touched.
 
 ## Searching for interesting rules
 

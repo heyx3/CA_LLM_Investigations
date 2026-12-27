@@ -251,6 +251,17 @@ slow; partial damage *and* mid density).
   works better than maximising anything.
 * `search.sweep` builds and measures every combination of parameters and seeds. Run
   several seeds: the spread between rule draws can be as large as the effect studied.
+* A **chain** (`studies/rule_search.py`) is a walk through rule space: change the current
+  rule with a random **operator**, and move there if the result still behaves. Because
+  each step is tested, a chain gets much further from where it started than one big
+  random change could.
+* An **orbit** is a set of table entries that rotations and mirrors turn into each other;
+  a rule that gives one answer per orbit has that symmetry.
+* **Coverage** (`studies/rule_database.py`) counts the **cells** (steps of density,
+  spindliness and activity) a family's rules reach. Rules are kept so that every cell
+  gets a similar number, not in proportion to how common they are.
+* **Input entropy** is how evenly a step looks up the table's entries. Ordered rules keep
+  it low and chaotic ones high; a rule whose entropy **swings** moves between the two.
 
 ## 9. Glossary
 
@@ -267,6 +278,7 @@ slow; partial damage *and* mid density).
 | despeckle | remove small loose solid bits from a volume and fill small holes (`post_effects.despeckle`) |
 | fed / starved | (Boundary Growth) a solid while the rule sees it as live / while a pulse makes the rule read it as empty |
 | heightfield | a surface with one height per (x, y), so no overhangs |
+| input entropy | how evenly one step looks up the entries of the rule table, in bits |
 | lambda | fraction of table entries that output 1 |
 | LWD | Life without Death: Life's B3 birth rule with every live cell surviving |
 | ladder | (LWD) a long thin growth finger; (hierarchy) a rung of the density trigger for rotations |
