@@ -442,7 +442,10 @@ def boundary_scene(run):
     """A Scene of a boundary_growth.Growth: what grew, coloured by height, on its solids
     in grey, darker where a pulse left them starved.  Of live walls only the two behind
     are drawn (the near two would hide everything)."""
-    solid = run.solid[:-1, :-1]         # the default camera looks from high x, y to low
+    n, _, steps = run.solid.shape
+    fed = boundary_growth.wall_cells(run.boundary, n, steps)[:-1, :-1]      # the camera looks from high x, y to low
+    solid = fed.copy()
+    solid[1:, 1:], fed[1:, 1:] = run.solid, run.fed
     volume = solid.copy()
     volume[1:, 1:] |= run.volume
 
@@ -450,7 +453,7 @@ def boundary_scene(run):
         at = tuple(voxels.T)
         rgb = color.ramp(voxels[:, 2] / max(shape[2] - 1, 1))
         rgb[solid[at]] = STARVED_COLOUR
-        rgb[run.fed[at]] = FED_COLOUR
+        rgb[fed[at]] = FED_COLOUR
         return rgb
     return Scene(volume, ColorMode.custom(colours), info={'grown_density': float(run.volume.mean())})
 

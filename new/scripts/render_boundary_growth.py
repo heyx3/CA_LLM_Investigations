@@ -8,6 +8,7 @@ family on permanent solids (or between noise walls) and render them on one sheet
     python scripts/render_boundary_growth.py --pick 15 --sweep pulse_period 0 4 16 48
     python scripts/render_boundary_growth.py --pick 168 --sweep solid_kind boxes stepped arches
     python scripts/render_boundary_growth.py --solid-density 0 --border-density 0.5   # walls only
+    python scripts/render_boundary_growth.py --solid-density 0 --boundary stripes    # a design of studies/boundary_driven
 
 Without --pick, the whole family (within its --limit sliders) is run small, and the sheet
 shows rules that differ most from each other in what they build, from those that only
@@ -27,11 +28,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ca3d.render3D import sheets                          # noqa: E402
 from ca3d.rulesets import boundary_growth, life           # noqa: E402
-from ca3d.studies import moore_families, scenes           # noqa: E402
+from ca3d.studies import boundary_driven, moore_families, scenes      # noqa: E402
 
 # the parameters of boundary_growth.surroundings and their defaults
 PARAMETERS = {name: p.default for name, p in inspect.signature(boundary_growth.surroundings).parameters.items()
               if name not in ('n', 'steps', 'seed')}
+PARAMETERS['boundary'] = 'none'     # here by name, one of CHOICES
+CHOICES = {'solid_kind': boundary_growth.SOLID_KINDS, 'boundary': list(boundary_driven.DESIGNS)}
 SURVEY_N, SURVEY_STEPS = 64, 96     # the size every rule is compared at
 BUILDS = 0.001                      # grown density under which a rule counts as building nothing
 REACHED = 0.004                     # density at which material counts as having reached a depth
@@ -40,22 +43,30 @@ REACHED = 0.004                     # density at which material counts as having
 def features(volume, solid, depth):
     """What one grown (n, n, steps) volume is like, as numbers of similar size: how much
     grew, how far from the solids (`depth`, each cell's distance), how much it changes in
-    time and along each lattice axis, and how lopsided it is around the solids."""
+    time and along each lattice axis, and how lopsided it is around the solids.
+    `solid` includes the live cells of the walls: (n + 2, n + 2, steps)."""
     share = max(volume.mean(), 1e-6)
     grown = np.bincount(depth[volume], minlength=depth.max() + 1)
     reach = np.flatnonzero(grown > REACHED * np.bincount(depth.ravel())).max(initial=0)
     edges = [(np.diff(volume, axis=a) != 0).mean() / share for a in range(3)]
-    inner = solid[1:-1, 1:-1]
-    sides = np.array([volume[np.roll(solid, move, axis)[1:-1, 1:-1] & ~inner].mean()
+    sides = np.array([volume[np.roll(solid, move, axis)[1:-1, 1:-1] & ~solid[1:-1, 1:-1]].mean()
                       for axis in (0, 1) for move in (-1, 1)])
     return [np.log10(share), np.sqrt(reach), *edges, sides.std() / max(sides.mean(), 1e-6)]
 
 
+def settings(params):
+    """`params` with the boundary's name replaced by the boundary (boundary_driven.DESIGNS)."""
+    name = params['boundary']
+    return {**params, 'boundary': 'dead' if name == 'none' else boundary_driven.DESIGNS[name].make(2, 1)}
+
+
 def survey(job):
     tables, params, seed = job
-    init, fed, solid = boundary_growth.surroundings(SURVEY_N, SURVEY_STEPS, seed=seed, **params)
-    depth = np.round(ndimage.distance_transform_edt(~solid)).astype(int)[1:-1, 1:-1]
-    return [features(v, solid, depth) for v in boundary_growth.spacetime(tables, init, fed, solid)]
+    init, fed, solid, boundary = boundary_growth.surroundings(SURVEY_N, SURVEY_STEPS, seed=seed, **settings(params))
+    around = boundary_growth.wall_cells(boundary, SURVEY_N, SURVEY_STEPS)
+    around[1:-1, 1:-1] = solid
+    depth = np.round(ndimage.distance_transform_edt(~around)).astype(int)[1:-1, 1:-1]
+    return [features(v, around, depth) for v in boundary_growth.spacetime(tables, init, fed, solid, boundary)]
 
 
 def varied(values, count):
@@ -72,7 +83,7 @@ def varied(values, count):
 
 def render(job):
     table, params, n, steps, seed, res, path = job
-    run = boundary_growth.grow(table, n, steps, seed=seed, **params)
+    run = boundary_growth.grow(table, n, steps, seed=seed, **settings(params))
     scenes.boundary_scene(run).save(path, size=res)
     return float(run.volume.mean())
 
@@ -89,7 +100,7 @@ def main():
                    help='one row per rule, one column per value of this parameter')
     for name, value in PARAMETERS.items():
         p.add_argument('--' + name.replace('_', '-'), type=type(value), default=value,
-                       choices=boundary_growth.SOLID_KINDS if name == 'solid_kind' else None)
+                       choices=CHOICES.get(name))
     p.add_argument('--n', type=int, default=112, help='lattice edge')
     p.add_argument('--steps', type=int, default=None, help='height (default: a cube)')
     p.add_argument('--seed', type=int, default=0, help='seed of the walls and the start')

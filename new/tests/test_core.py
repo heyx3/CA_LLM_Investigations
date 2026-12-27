@@ -4,8 +4,9 @@ import pytest
 from scipy import ndimage
 
 from ca3d.render3D import render
-from ca3d.rulesets import (boundary_growth, deposition, double_spacetime, hierarchy, lattice, lattice_gas, life,
-                           octaves, post_effects, rules, triplanar, wolfram)
+from ca3d.rulesets import (boundary_growth, deposition, double_spacetime, extensions, hierarchy, lattice, lattice_gas,
+                           life, octaves, post_effects, rules, triplanar, wolfram)
+from ca3d.rulesets.boundaries import Constant, Edges, Pattern
 
 
 # ---------------------------------------------------------------- 1D rules
@@ -474,9 +475,9 @@ def test_noise_has_the_asked_for_density_and_patch_width():
 def test_walls_feed_the_interior_and_do_not_wrap():
     # under "copy the cell to the right" the right wall streams in one column per step,
     # and the left wall is never read
-    walls = np.zeros((10, 10, 12), bool)
-    walls[1:-1, 0], walls[4, -1] = True, True
-    volume = boundary_growth.spacetime(COPY_RIGHT, np.zeros((8, 8)), walls)
+    one_cell = Pattern(lambda shape, t: np.arange(shape[0]) == 3)
+    volume = boundary_growth.spacetime(COPY_RIGHT, np.zeros((8, 8)), np.zeros((8, 8, 12), bool),
+                                       boundary=Edges(Constant(0), (Constant(1), one_cell)))
     expected = np.zeros((8, 8, 12), bool)
     for t in range(12):
         expected[3, max(0, 8 - t):, t] = True
@@ -487,10 +488,10 @@ def test_boundary_growth_batch_matches_single_runs():
     rng = np.random.default_rng(1)
     tables = (rng.random((3, 512)) < 0.4).astype(np.uint8)
     init = rng.random((16, 16)) < 0.1
-    _, fed, solid = boundary_growth.surroundings(16, 20, 0.2, 4, pulse_period=6, border_density=0.4, border_scale=3)
-    batch = boundary_growth.spacetime(tables, init, fed, solid)
+    _, fed, solid, boundary = boundary_growth.surroundings(16, 20, 0.2, 4, pulse_period=6, border_density=0.4, border_scale=3)
+    batch = boundary_growth.spacetime(tables, init, fed, solid, boundary)
     for table, volume in zip(tables, batch):
-        assert np.array_equal(volume, boundary_growth.spacetime(table, init, fed, solid))
+        assert np.array_equal(volume, boundary_growth.spacetime(table, init, fed, solid, boundary))
 
 
 def test_boundary_growth_parameters_vary_independently():
@@ -498,23 +499,34 @@ def test_boundary_growth_parameters_vary_independently():
         return boundary_growth.grow(life.expand_to_moore(life.LIFE), n=32, steps=40, seed=2,
                                     **{'solid_density': 0, 'border_density': 0.4, 'border_scale': 4, **kw})
     base, sparser, drying = run(), run(border_density=0.2), run(border_dropoff=1)
-    assert not base.fed[1:-1, 1:-1].any()
-    assert not (sparser.fed & ~base.fed).any() and not (drying.fed & ~base.fed).any()
-    assert drying.fed[..., 0].sum() == base.fed[..., 0].sum() and not drying.fed[..., -1].any()
     seeded = run(initial_density=0.1)
-    assert np.array_equal(seeded.fed, base.fed)
+    walls, sparse, dry, same = (boundary_growth.wall_cells(r.boundary, 32, 40) for r in (base, sparser, drying, seeded))
+    assert abs(walls[0, 1:-1].mean() - 0.4) < 0.15 and not walls[1:-1, 1:-1].any()
+    assert not (sparse & ~walls).any() and not (dry & ~walls).any()
+    assert np.array_equal(dry[..., 0], walls[..., 0]) and not dry[..., -1].any()
+    assert np.array_equal(same, walls)
     assert not base.volume[..., 0].any() and seeded.volume[..., 0].any()
 
 
 def test_solids_are_read_but_never_written():
     # under "copy the cell to the right" a block streams off its left side, one column
     # per step; a rule that fills everything still leaves the block out of the volume
-    solid = np.zeros((10, 10, 6), bool)
-    solid[4:6, 6:8, :3] = True
+    solid = np.zeros((8, 8, 6), bool)
+    solid[3:5, 5:7, :3] = True
     volume = boundary_growth.spacetime(COPY_RIGHT, np.zeros((8, 8)), solid)
     assert [int(volume[3, :, t].sum()) for t in range(4)] == [0, 1, 2, 4]       # step 3: the block has ended
     full = boundary_growth.spacetime(np.ones(512, np.uint8), np.ones((8, 8)), solid)
-    assert np.array_equal(full, ~solid[1:-1, 1:-1])
+    assert np.array_equal(full, ~solid)
+
+
+def test_steady_solids_agree_with_the_extensions_engine():
+    # a shell swept around a frozen core is Boundary Growth on solids that always feed
+    solid = boundary_growth.surroundings(24, 30, 0.15, 6, 'mixed', seed=4)[2]
+    for rule in ('B36/S3478 ^23,73,80,393', 'B5/S2456 ^34,289,304,466'):
+        layer = extensions.Layer(extensions.MooreTable(rule), extensions.Empty(), 'dead', extensions.Sweep())
+        both, _ = layer.grow(solid, ~solid, np.random.default_rng(0))
+        volume = boundary_growth.spacetime(life.parse_bank(rule), np.zeros((24, 24)), solid)
+        assert volume.any() and np.array_equal(volume | solid, both)
 
 
 def test_shapes_fill_their_blocks_as_described():
@@ -540,7 +552,7 @@ def test_pulse_starves_solids_without_moving_them(kind):
     assert np.array_equal(pulsing.solid, steady.solid) and np.array_equal(staggered.solid, steady.solid)
     on = np.arange(60) % 10 < 3
     assert np.array_equal(pulsing.fed, steady.solid & on)
-    assert not (staggered.fed & ~staggered.solid).any() and not (staggered.volume & staggered.solid[1:-1, 1:-1]).any()
+    assert not (staggered.fed & ~staggered.solid).any() and not (staggered.volume & staggered.solid).any()
     # staggered: each separate solid keeps one clock, fed 5 steps in 10, and they differ
     parts, count = ndimage.label(staggered.solid)
     clocks = set()

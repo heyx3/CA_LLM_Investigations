@@ -4,7 +4,8 @@ A 2D CA runs with time as the vertical axis, starting sparse or empty.  Permanen
 stand in its way: cells the rule reads but never writes.  Whatever grows comes from
 material they feed in, which suits the 'dead' family: rules that clear everything when
 left alone, but dress a surface, or build outwards from it, while fed (docs/CONCEPTS.md
-§5).  The lattice does not wrap; it ends in a one-cell ring that can feed the rule too.
+§5).  The lattice does not wrap; beyond its edges lies nothing, unless a boundary is
+given to feed the rule from there too.
 
 Solids:
   solid_density    the share of the box they fill
@@ -20,8 +21,10 @@ While they are starved it reads them as empty, so what grew has to survive on it
   pulse_stagger    how far out of step the separate solids are: 0 all together, which
                    gives strata at the same heights everywhere, 1 anywhere in the period
 
-Borders, the ring's four space-time walls, alive where a noise field says so:
-  border_density   the share of wall cells alive; 0 leaves the box open
+Borders, the box's four space-time walls.  `boundary` takes any boundary condition
+(boundaries.py; 'dead', nothing, by default), or these make one of 3D noise, whose
+patches carry on around the corners:
+  border_density   the share of wall cells alive; 0 leaves the walls to `boundary`
   border_scale     the size of the noise's patches, in cells and in steps alike
   border_dropoff   how the walls run dry with height: their density falls as
                    (1 - height) ** dropoff, so 0 never falls, 1 falls evenly to nothing
@@ -37,6 +40,10 @@ at a time.
     run = boundary_growth.grow(life.parse_bank('B36/S3478'), n=128, pulse_period=16)
     run.volume                 # what grew
     run.solid, run.fed         # what it grew on, and when that was feeding
+
+Related: extensions.py holds a frozen core still in the same way while a shell grows
+around it (with MooreTable, Empty and Sweep it is this CA on solids fed all the time),
+and studies/boundary_driven.py runs every ruleset from its boundary alone.
 """
 from dataclasses import dataclass
 
@@ -44,24 +51,19 @@ import numpy as np
 from scipy import ndimage, special
 
 from . import initial, life
+from .boundaries import Edges, Frames, Pattern, pad
 from .lattice import time_last
 
 
 @dataclass
 class Growth:
     """One run (see `grow`).  Frame t of `volume` is the state before step t, which read
-    frame t of `fed`.  The arrays are bool [y, x, t]; `solid` and `fed` include the ring,
-    so cell (y, x) of `volume` is cell (y + 1, x + 1) of theirs."""
-    volume: np.ndarray      # (n, n, steps) what grew, without the solids
-    solid: np.ndarray       # (n + 2, n + 2, steps) the solids, and the live cells of the ring
-    fed: np.ndarray         # (n + 2, n + 2, steps) those of them the rule could see
-
-
-def ring(n):
-    """(n + 2, n + 2) bool: the one-cell ring around an n x n lattice."""
-    mask = np.ones((n + 2, n + 2), bool)
-    mask[1:-1, 1:-1] = False
-    return mask
+    frame t of `fed`, and `boundary` at step t.  The arrays are (n, n, steps) bool
+    [y, x, t]."""
+    volume: np.ndarray      # what grew, without the solids
+    solid: np.ndarray       # the solids
+    fed: np.ndarray         # the cells of the solids that the rule could see
+    boundary: object        # what lay beyond the edges (boundaries.py)
 
 
 def noise(shape, scale, rng):
@@ -96,11 +98,18 @@ def wall_density(steps, density, dropoff=0.0):
 
 
 def noise_walls(n, steps, density, scale, dropoff, rng):
-    """(n + 2, n + 2, steps) bool walls around an n x n lattice, empty inside."""
-    if density <= 0:
-        return np.zeros((n + 2, n + 2, steps), bool)
+    """The boundary whose four walls are cut from one 3D noise field around the box."""
     alive = noise((n + 2, n + 2, steps), scale, rng) < wall_density(steps, density, dropoff)
-    return alive & ring(n)[:, :, None]
+    faces = [Pattern(Frames(lambda shape, face=face: face.T))
+             for face in (alive[0, 1:-1], alive[-1, 1:-1], alive[1:-1, 0], alive[1:-1, -1])]
+    return Edges(tuple(faces[:2]), tuple(faces[2:]))
+
+
+def wall_cells(boundary, n, steps):
+    """(n + 2, n + 2, steps) bool: the live cells of `boundary` around an empty n x n
+    lattice at each step, for drawing or measuring from."""
+    empty = np.zeros((n, n), np.uint8)
+    return np.stack([pad(empty, boundary, 1, t=t) for t in range(steps)], axis=-1).astype(bool)
 
 
 def _grid(size):
@@ -208,26 +217,21 @@ def pulsed(solid, period, duty, stagger, rng):
 
 # ---------------------------------------------------------------- running
 
-def spacetime(table, init, fed, solid=None):
-    """Run a 512-entry `table` from `init` (n, n).  `fed` (n + 2, n + 2, steps) holds the
-    live cells the rule reads but did not make; `solid`, of the same shape, the cells it
-    may not write (by default those of `fed`).  The ring is never written either way.
-    Returns the (n, n, steps) bool volume of what grew, empty inside the solids.
+def spacetime(table, init, fed, solid=None, boundary='dead'):
+    """Run a 512-entry `table` from `init` (n, n).  `solid` (n, n, steps) holds the cells
+    the rule may not write, `fed` those of them it reads as live (by default `solid` is
+    `fed`: always feeding), and `boundary` what lies beyond the edges.  Returns the
+    (n, n, steps) bool volume of what grew, empty inside the solids.
 
     Several rules can share one box: tables (B, 512) give a (B, n, n, steps) volume."""
-    table, batch = np.asarray(table), np.shape(table)[:-1]
+    table = np.asarray(table)
     fed = time_first(fed)
     solid = fed if solid is None else time_first(solid)
-    state = np.zeros(batch + fed.shape[1:], np.uint8)
-    state[..., 1:-1, 1:-1] = init
-    inside = np.s_[..., 1:-1, 1:-1]
-    frames = np.empty((len(fed),) + state[inside].shape, bool)
+    state = np.broadcast_to(np.asarray(init, np.uint8), table.shape[:-1] + fed.shape[1:])
+    frames = np.empty((len(fed),) + state.shape, bool)
     for t in range(len(fed)):
-        state[..., solid[t]] = 0
-        frames[t] = state[inside]
-        # step_moore wraps, but only ring cells look across the edge, and theirs are cleared
-        state = life.step_moore(state | fed[t], table)
-        state[..., [0, -1], :] = state[..., :, [0, -1]] = 0
+        frames[t] = state & ~solid[t]
+        state = life.step_moore(frames[t] | fed[t], table, boundary, t)
     return time_last(frames)
 
 
@@ -238,20 +242,22 @@ def time_first(volume):
 
 def surroundings(n, steps, solid_density=0.08, solid_scale=16.0, solid_kind='boxes',
                  pulse_period=0, pulse_duty=0.5, pulse_stagger=0.0,
-                 border_density=0.0, border_scale=16.0, border_dropoff=0.0, initial_density=0.0, seed=0):
-    """Everything a run is given besides its rule: (init, fed, solid), as `spacetime`
-    takes them."""
+                 border_density=0.0, border_scale=16.0, border_dropoff=0.0, boundary='dead',
+                 initial_density=0.0, seed=0):
+    """Everything a run is given besides its rule: (init, fed, solid, boundary), as
+    `spacetime` takes them."""
+    if border_density > 0 and boundary != 'dead':
+        raise ValueError('give either a boundary or a border_density, not both')
     wall_rng, start_rng, solid_rng, pulse_rng = np.random.default_rng(seed).spawn(4)
-    fed = noise_walls(n, steps, border_density, border_scale, border_dropoff, wall_rng)
-    solid = fed.copy()
-    inner = make_solids(n, steps, solid_density, solid_scale, solid_kind, solid_rng)
-    solid[1:-1, 1:-1] = inner
-    fed[1:-1, 1:-1] = pulsed(inner, pulse_period, pulse_duty, pulse_stagger, pulse_rng)
-    return initial.uniform(n, start_rng, initial_density), fed, solid
+    if border_density > 0:
+        boundary = noise_walls(n, steps, border_density, border_scale, border_dropoff, wall_rng)
+    solid = make_solids(n, steps, solid_density, solid_scale, solid_kind, solid_rng)
+    fed = pulsed(solid, pulse_period, pulse_duty, pulse_stagger, pulse_rng)
+    return initial.uniform(n, start_rng, initial_density), fed, solid, boundary
 
 
 def grow(table, n=128, steps=None, **parameters):
     """Run one 512-entry `table`; `parameters` are those of `surroundings`, explained in
     the module docstring.  `steps` defaults to n, a cube.  Returns a Growth."""
-    init, fed, solid = surroundings(n, n if steps is None else steps, **parameters)
-    return Growth(spacetime(table, init, fed, solid), solid, fed)
+    init, fed, solid, boundary = surroundings(n, n if steps is None else steps, **parameters)
+    return Growth(spacetime(table, init, fed, solid, boundary), solid, fed, boundary)

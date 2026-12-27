@@ -9,6 +9,8 @@ of CA is named after it.
                      draw of them (Instance)
   cityscape          the reference cityscape, its design and profile, and the bands
                      other hierarchies are judged by
+  hierarchy_kinds    new kinds of hierarchical scene: hand-designed roles for every layer
+                     and hand-built rule tables
   line_volumes       what the 1D-grown volumes share: the 1D rule and start (Sheet), the
                      random-rule screen, and the measures and bands cubes are judged by
   double_spacetime   double space-time designs, their survey, and the designs picked
@@ -21,6 +23,9 @@ of CA is named after it.
                      structured starts
   boundary_driven    the rulesets from an empty start, with only a boundary to grow
                      from: boundary designs, adapters per ruleset, depth measures
+  extension_mixes    extensions around liked textures, with shells that grow from a
+                     boundary
+  chunk_growth       chunked growth sampled over rules, starts, orders and chunk sizes
   saved              a catalogue of rules and configurations worth keeping
   experiments        named, re-runnable experiments, each asking one question
   scenes             named, ready-to-render recipes for every construction (and saved

@@ -14,7 +14,9 @@ A **cellular automaton (CA)** is a grid of **cells**, each holding a **state**; 
 always 0 (empty, "dead") or 1 (filled, "alive"). All cells update **at once** (a
 **synchronous** update) by the same **rule**, which computes a cell's next state from
 its **neighbourhood**: the cell itself and the cells around it. The grid's edges wrap
-around (a ring in 1D, a torus in 2D) unless a function says otherwise.
+around (a ring in 1D, a torus in 2D) unless another **boundary condition** is given
+(`rulesets/boundaries.py`): mirrored edges, or **faces** of cells beyond the edge that hold
+a constant or a pattern, which may change from step to step.
 
 | dimension | neighbourhood used | code |
 | --- | --- | --- |
@@ -159,13 +161,20 @@ flipped away from it), so it never changes when the families do. Drawing again
 rule in a nearly empty box that does not wrap, around permanent **solids** (boxes,
 stepped towers, cones, funnels, arches, leaning slabs, twisting towers, or blobs of
 noise) that it reads but never changes. All that grows is made from what they feed in.
-The box's own four space-time walls can feed too, as patches of 3D noise.
+The box's own four space-time walls can feed too, as patches of 3D noise or as any other
+boundary condition. It differs from three neighbours: `extensions.py` freezes a finished
+core and grows a shell around it (with the same rule, an empty start and a sweep through
+time, it gives the same volume as solids that always feed); `chunks.py` does so box by
+box; and `studies/boundary_driven.py` starts every ruleset empty with only a boundary.
+Boundaries can change over time as well, but only Boundary Growth can starve a solid that
+stays in place.
 
-* **What can start.** Beside a flat upright surface a cell sees three live cells in a row
-  and nothing else: table entry 224, 7, 148 or 41, for a surface on its low y, high y,
-  low x or high x side. A dead rule with the entry set grows a crust there; without it, a
-  rule can only start from edges, corners and roofs. Of the 509 dead rules 163 have all
-  four entries, 329 have none, and the other 17 have one or three. So the shape of
+* **What can start.** Beside a flat upright surface a cell sees three live cells in a
+  row and nothing else: table entry 224, 7, 148 or 41, for a surface on its low y, high
+  y, low x or high x side ([HAND_CODED_RULES.md](HAND_CODED_RULES.md) uses the same fact
+  to round its fronts). A dead rule with the entry set grows a crust there; without it,
+  a rule can only start from edges, corners and roofs. Of the 509 dead rules 163 have
+  all four entries, 329 have none, and the other 17 have one or three. So the shape of
   the solids matters: in a test where each shape filled 8% of a small box, 361 of the
   rules built something on boxes, 435 on arches, 479 to 500 on shapes with ledges or
   slopes, and 507 on blobs. A surface that retreats with height (a ledge, a cone) leaves
@@ -251,10 +260,12 @@ slow; partial damage *and* mid density).
 | ablation | removing one ingredient to see what it contributed |
 | assay | the fixed test conditions for a batch of rules |
 | bank (rule bank) | one rule table, selected by a cell's context |
+| boundary condition | what a CA reads beyond the edges of its lattice: wrapped or mirrored cells, or faces that hold a constant or a pattern |
 | burn-in | initial steps ignored before measuring |
 | context | the packed parent bits that select a rule bank |
 | DDA | digital differential analyser: the voxel-by-voxel ray walk in `render3D/render.py` |
 | despeckle | remove small loose solid bits from a volume and fill small holes (`post_effects.despeckle`) |
+| fed / starved | (Boundary Growth) a solid while the rule sees it as live / while a pulse makes the rule read it as empty |
 | heightfield | a surface with one height per (x, y), so no overhangs |
 | lambda | fraction of table entries that output 1 |
 | LWD | Life without Death: Life's B3 birth rule with every live cell surviving |
