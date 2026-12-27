@@ -95,7 +95,7 @@ A **hierarchical** (or "multi-octave") CA is a stack of binary lattices at resol
   only the next one.
 * **Schedule**: layer *i* updates on steps where `t % period == phase`. Coarse layers
   have larger periods, so they change slowly. Staggered phases (phase = log₂ period)
-  stop two layers updating on the same step, which avoids horizontal banding.
+  stop all the layers updating on the same step, which avoids horizontal banding.
 * **Rotation**: a rotation policy (`RotateEvery`, `RotateOnDensityLadder`) turns every
   rule bank by 90° partway through. `RotateOnDensityLadder` turns each time the
   coarsest layer's density has climbed another `delta`, like rungs of a ladder.
@@ -141,6 +141,29 @@ The **reference cityscape** is one draw from the pools, kept as its 15 rule tabl
 (`cityscape.REFERENCE_BANKS`, each written as a B/S rule plus the few table entries
 flipped away from it), so it never changes when the families do. Drawing again
 (`cityscape.draw_banks(plan, seed)`) gives a different city in the same style.
+
+**Boundary Growth** (`rulesets/boundary_growth.py`) studies such rules on their own: one
+rule in a nearly empty box that does not wrap, around permanent **solids** (boxes,
+stepped towers, cones, funnels, arches, leaning slabs, twisting towers, or blobs of
+noise) that it reads but never changes. All that grows is made from what they feed in.
+The box's own four space-time walls can feed too, as patches of 3D noise.
+
+* **What can start.** Beside a flat upright surface a cell sees three live cells in a row
+  and nothing else: table entry 224, 7, 148 or 41, for a surface on its low y, high y,
+  low x or high x side. A dead rule with the entry set grows a crust there; without it, a
+  rule can only start from edges, corners and roofs. Of the 509 dead rules 163 have all
+  four entries, 329 have none, and the other 17 have one or three. So the shape of
+  the solids matters: in a test where each shape filled 8% of a small box, 361 of the
+  rules built something on boxes, 435 on arches, 479 to 500 on shapes with ledges or
+  slopes, and 507 on blobs. A surface that retreats with height (a ledge, a cone) leaves
+  fed material behind it to grow from; one that advances (a funnel) covers the growth.
+* **Pulsed feed.** The solids stay, but the rule reads them as empty for part of every
+  `pulse_period`. This almost only takes material away; what it shows is which growth
+  outlives being fed. Cladding breaks into storeys, one per pulse, and a roof grows only
+  if its solid was feeding when it ended.
+* **Unsuitable rules.** The box must stay empty unless fed, so rules with births from
+  nothing (table entry 0 set) do not suit it. No dead rule has them, but about half of
+  the static, complex, edge and grow pools do.
 
 ## 6. Running and testing rules (`analysis/dynamics.py`)
 

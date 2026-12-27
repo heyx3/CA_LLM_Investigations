@@ -1,9 +1,10 @@
 """Known-answer tests for the core machinery.  Run with:  python -m pytest tests"""
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from ca3d.render3D import render
-from ca3d.rulesets import hierarchy, lattice, lattice_gas, life, rules, wolfram
+from ca3d.rulesets import boundary_growth, hierarchy, lattice, lattice_gas, life, rules, wolfram
 
 
 # ---------------------------------------------------------------- 1D rules
@@ -254,3 +255,98 @@ def test_render_shapes_and_palette_mode():
     assert set(np.unique(img[..., 0])) == {0, 255} and img[..., 1:].max() == 0
     scene = render.Scene(occ, red, cam)
     assert np.array_equal(scene.render(), render.render(occ, red, cam))
+
+
+# ---------------------------------------------------------------- boundary growth
+
+COPY_RIGHT = np.array([(code >> 3) & 1 for code in range(512)], np.uint8)     # reads neighbour bit 3
+
+
+def test_noise_has_the_asked_for_density_and_patch_width():
+    field = boundary_growth.noise((90, 90, 90), 6, np.random.default_rng(0))
+    for p in (0.1, 0.5, 0.9):
+        assert abs((field < p).mean() - p) < 0.02
+    alive = field < 0.5
+    for axis in range(3):
+        assert abs(1 / np.diff(alive, axis=axis).mean() - 6) < 0.6
+
+
+def test_walls_feed_the_interior_and_do_not_wrap():
+    # under "copy the cell to the right" the right wall streams in one column per step,
+    # and the left wall is never read
+    walls = np.zeros((10, 10, 12), bool)
+    walls[1:-1, 0], walls[4, -1] = True, True
+    volume = boundary_growth.spacetime(COPY_RIGHT, np.zeros((8, 8)), walls)
+    expected = np.zeros((8, 8, 12), bool)
+    for t in range(12):
+        expected[3, max(0, 8 - t):, t] = True
+    assert np.array_equal(volume, expected)
+
+
+def test_boundary_growth_batch_matches_single_runs():
+    rng = np.random.default_rng(1)
+    tables = (rng.random((3, 512)) < 0.4).astype(np.uint8)
+    init = rng.random((16, 16)) < 0.1
+    _, fed, solid = boundary_growth.surroundings(16, 20, 0.2, 4, pulse_period=6, border_density=0.4, border_scale=3)
+    batch = boundary_growth.spacetime(tables, init, fed, solid)
+    for table, volume in zip(tables, batch):
+        assert np.array_equal(volume, boundary_growth.spacetime(table, init, fed, solid))
+
+
+def test_boundary_growth_parameters_vary_independently():
+    def run(**kw):
+        return boundary_growth.grow(life.expand_to_moore(life.LIFE), n=32, steps=40, seed=2,
+                                    **{'solid_density': 0, 'border_density': 0.4, 'border_scale': 4, **kw})
+    base, sparser, drying = run(), run(border_density=0.2), run(border_dropoff=1)
+    assert not base.fed[1:-1, 1:-1].any()
+    assert not (sparser.fed & ~base.fed).any() and not (drying.fed & ~base.fed).any()
+    assert drying.fed[..., 0].sum() == base.fed[..., 0].sum() and not drying.fed[..., -1].any()
+    seeded = run(initial_density=0.1)
+    assert np.array_equal(seeded.fed, base.fed)
+    assert not base.volume[..., 0].any() and seeded.volume[..., 0].any()
+
+
+def test_solids_are_read_but_never_written():
+    # under "copy the cell to the right" a block streams off its left side, one column
+    # per step; a rule that fills everything still leaves the block out of the volume
+    solid = np.zeros((10, 10, 6), bool)
+    solid[4:6, 6:8, :3] = True
+    volume = boundary_growth.spacetime(COPY_RIGHT, np.zeros((8, 8)), solid)
+    assert [int(volume[3, :, t].sum()) for t in range(4)] == [0, 1, 2, 4]       # step 3: the block has ended
+    full = boundary_growth.spacetime(np.ones(512, np.uint8), np.ones((8, 8)), solid)
+    assert np.array_equal(full, ~solid[1:-1, 1:-1])
+
+
+def test_shapes_fill_their_blocks_as_described():
+    rng = np.random.default_rng(0)
+    size = (20, 24, 60)
+    made = {name: fn(size, rng) for name, fn in boundary_growth.SHAPES.items()}
+    assert all(m.shape == size and m.dtype == bool and m.any() for m in made.values())
+    area = {name: m.sum(axis=(0, 1)) for name, m in made.items()}           # at each height
+    assert made['boxes'].all()
+    assert (np.diff(area['stepped']) <= 0).all() and 2 <= (np.diff(area['stepped']) < 0).sum() <= 5
+    assert (np.diff(area['cones']) <= 0).all() and np.array_equal(area['funnels'], area['cones'][::-1])
+    assert area['arches'][0] < area['arches'][-1] == 20 * 24        # open below, whole above
+    assert np.ptp(area['slabs']) <= 0.2 * area['slabs'].max()       # as thick all the way up, but moving
+    assert not (made['slabs'][..., 0] & made['slabs'][..., -1]).any()
+
+
+@pytest.mark.parametrize('kind', boundary_growth.SOLID_KINDS)
+def test_pulse_starves_solids_without_moving_them(kind):
+    def run(**kw):
+        return boundary_growth.grow(COPY_RIGHT, n=48, steps=60, solid_kind=kind, solid_scale=8, seed=3, **kw)
+    steady, pulsing, staggered = run(), run(pulse_period=10, pulse_duty=0.3), run(pulse_period=10, pulse_stagger=1)
+    assert np.array_equal(steady.fed, steady.solid) and 0.05 < steady.solid.mean() < 0.12
+    assert np.array_equal(pulsing.solid, steady.solid) and np.array_equal(staggered.solid, steady.solid)
+    on = np.arange(60) % 10 < 3
+    assert np.array_equal(pulsing.fed, steady.solid & on)
+    assert not (staggered.fed & ~staggered.solid).any() and not (staggered.volume & staggered.solid[1:-1, 1:-1]).any()
+    # staggered: each separate solid keeps one clock, fed 5 steps in 10, and they differ
+    parts, count = ndimage.label(staggered.solid)
+    clocks = set()
+    for part in range(1, count + 1):
+        fed_at = np.unique(np.nonzero(staggered.fed & (parts == part))[2] % 10)
+        starved_at = np.unique(np.nonzero(~staggered.fed & (parts == part))[2] % 10)
+        assert len(fed_at) <= 5 and not set(fed_at) & set(starved_at)
+        clocks.add(tuple(fed_at))
+    assert len(clocks) > 1

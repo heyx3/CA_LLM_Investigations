@@ -19,4 +19,5 @@ does when run (its family, say) belongs in ca3d.studies.
   lwd               Life without Death birth fields and the LWD / GoL hybrid
   lattice_gas       lattice-gas DLA
   deposition        box sums, frozen deposition, macro/micro hangar
+  boundary_growth   one Moore rule in a nearly empty box, fed by permanent solids or its walls
 """

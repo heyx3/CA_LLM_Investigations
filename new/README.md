@@ -55,6 +55,7 @@ knowledge of any analysis.
 | `lwd.py` | Life without Death birth fields, heightfields, ladders, LWD/GoL hybrid |
 | `lattice_gas.py` | 6-channel lattice-gas diffusion-limited aggregation |
 | `deposition.py` | box sums, frozen-deposition CA (+ bleed), macro/micro hangar |
+| `boundary_growth.py` | Boundary Growth: one Moore rule in a nearly empty box, fed by permanent solids (with an optional pulse) or by noise on its walls |
 
 **`ca3d/analysis/`**: measuring output and searching for rules.
 
@@ -89,7 +90,10 @@ RGB; `PostFX`'s gamma makes display values at the end.
 
 Scripts: `render_scene.py` and `render_gallery.py` (images; both take saved-rule names),
 `find_rules.py` (rule search from the command line), `run_experiment.py` (the
-experiments; output to `out/experiments/`).
+experiments; output to `out/experiments/`),
+`export_rules_cpp.py` (the rule pools and their traits as C++ source files; output to `out/rule_database/`),
+`render_boundary_growth.py` (contact sheets of Boundary Growth: varied rules of a family,
+chosen rules, or a parameter sweep; output to `out/boundary_growth/`).
 
 ### The hierarchical CA in one paragraph
 
