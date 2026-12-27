@@ -184,8 +184,8 @@ stays in place.
   outlives being fed. Cladding breaks into storeys, one per pulse, and a roof grows only
   if its solid was feeding when it ended.
 * **Unsuitable rules.** The box must stay empty unless fed, so rules with births from
-  nothing (table entry 0 set) do not suit it. No dead rule has them, but about half of
-  the static, complex, edge and grow pools do.
+  nothing (table entry 0 set: not **quiescent**) do not suit it. No dead rule has them,
+  but about half of the static, complex, edge and grow pools do.
 
 ## 6. Running and testing rules (`analysis/dynamics.py`)
 
@@ -286,6 +286,7 @@ slow; partial damage *and* mid density).
 | outer-totalistic | depends on own state and the number of live neighbours |
 | persistence | weight ratio between successive octaves of a blend: below 1 the coarse octaves dominate |
 | post effect | an edit to a finished volume, whatever made it: despeckle, majority, dilate, erode, shell (`post_effects`); a field effect (fade, tilt, blur) edits a blend's float field before its threshold instead; written as text, such as `erode radius=1`, when a plan records it |
+| quiescent | of a rule: an empty lattice stays empty (table entry 0 is 0) |
 | soup | random initial state |
 | space-time | a CA's history, with time as an extra axis |
 | upsampling | enlarging a coarse octave to full size: linear (smooth), nearest (blocks) or soft (blurred blocks) |
