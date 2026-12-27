@@ -26,10 +26,11 @@ Context bit order.  Parents are packed nearest-first, so the nearest parent is t
 most significant bit and the coarsest layer is the least significant.
 
 Scheduling.  Layer i updates on steps where t % period == phase (period defaults to
-the layer's scale, so coarse layers change slowly).  With staggered phases
-(phase = floor(log2(period))) no two layers update on the same step, which avoids
-horizontal banding in the space-time volume.  All layers that update on a step read
-the states from before that step (a synchronous update).
+the layer's scale, so coarse layers change slowly).  Staggered phases
+(phase = floor(log2(period))) spread the coarse updates out, so that with periods
+1, 2, 4, 8 no step updates every layer; aligned phases update all four together every
+8th step, which shows as horizontal banding in the space-time volume.  All layers that
+update on a step read the states from before that step (a synchronous update).
 
 Rotation.  The Moore rules are anisotropic, so rotating every rule bank by 90 degrees
 mid-run changes the direction structure grows in, without disturbing what has
@@ -302,8 +303,9 @@ class RotateOnDensityLadder(RotationPolicy):
 def staggered_phase(period):
     """floor(log2(period)), always smaller than the period and so a valid phase.
 
-    Layers with periods 1, 2, 4, 8 therefore fire at phases 0, 1, 2, 3: no two of them
-    ever update on the same step.
+    Layers with periods 1, 2, 4, 8 therefore fire at phases 0, 1, 2, 3.  At most three
+    of them update on one step: layer 0 always does, layers 1 and 3 coincide when
+    t % 8 == 3, and layer 2 never coincides with either.
     """
     return (int(period).bit_length() - 1) % period
 

@@ -22,7 +22,10 @@ does when run (its family, say) belongs in ca3d.studies.
   lattice_gas       lattice-gas DLA
   larger_than_life  Larger than Life on any window, counted by FFT; rules taking turns
   deposition        box sums, frozen deposition, macro/micro hangar
+  boundary_growth   one Moore rule in a nearly empty box, fed by permanent solids or
+                    its boundary
   extensions        concentric shells, each grown by its own CA around a frozen core
+  chunks            a grid filled one box at a time, each against its frozen neighbours
   post_effects      edits to a finished volume, whatever made it: threshold at a
                     density, despeckle, majority, dilate, erode, shell; and to a
                     blend's fields: fade, tilt, blur; as text for plans to record

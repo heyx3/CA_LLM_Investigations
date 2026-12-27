@@ -14,7 +14,9 @@ A **cellular automaton (CA)** is a grid of **cells**, each holding a **state**; 
 always 0 (empty, "dead") or 1 (filled, "alive"). All cells update **at once** (a
 **synchronous** update) by the same **rule**, which computes a cell's next state from
 its **neighbourhood**: the cell itself and the cells around it. The grid's edges wrap
-around (a ring in 1D, a torus in 2D) unless a function says otherwise.
+around (a ring in 1D, a torus in 2D) unless another **boundary condition** is given
+(`rulesets/boundaries.py`): mirrored edges, or **faces** of cells beyond the edge that hold
+a constant or a pattern, which may change from step to step.
 
 | dimension | neighbourhood used | code |
 | --- | --- | --- |
@@ -108,7 +110,7 @@ A **hierarchical** (or "multi-octave") CA is a stack of binary lattices at resol
   only the next one.
 * **Schedule**: layer *i* updates on steps where `t % period == phase`. Coarse layers
   have larger periods, so they change slowly. Staggered phases (phase = log₂ period)
-  stop two layers updating on the same step, which avoids horizontal banding.
+  stop all the layers updating on the same step, which avoids horizontal banding.
 * **Rotation**: a rotation policy (`RotateEvery`, `RotateOnDensityLadder`) turns every
   rule bank by 90° partway through. `RotateOnDensityLadder` turns each time the
   coarsest layer's density has climbed another `delta`, like rungs of a ladder.
@@ -154,6 +156,36 @@ The **reference cityscape** is one draw from the pools, kept as its 15 rule tabl
 (`cityscape.REFERENCE_BANKS`, each written as a B/S rule plus the few table entries
 flipped away from it), so it never changes when the families do. Drawing again
 (`cityscape.draw_banks(plan, seed)`) gives a different city in the same style.
+
+**Boundary Growth** (`rulesets/boundary_growth.py`) studies such rules on their own: one
+rule in a nearly empty box that does not wrap, around permanent **solids** (boxes,
+stepped towers, cones, funnels, arches, leaning slabs, twisting towers, or blobs of
+noise) that it reads but never changes. All that grows is made from what they feed in.
+The box's own four space-time walls can feed too, as patches of 3D noise or as any other
+boundary condition. It differs from three neighbours: `extensions.py` freezes a finished
+core and grows a shell around it (with the same rule, an empty start and a sweep through
+time, it gives the same volume as solids that always feed); `chunks.py` does so box by
+box; and `studies/boundary_driven.py` starts every ruleset empty with only a boundary.
+Boundaries can change over time as well, but only Boundary Growth can starve a solid that
+stays in place.
+
+* **What can start.** Beside a flat upright surface a cell sees three live cells in a
+  row and nothing else: table entry 224, 7, 148 or 41, for a surface on its low y, high
+  y, low x or high x side ([HAND_CODED_RULES.md](HAND_CODED_RULES.md) uses the same fact
+  to round its fronts). A dead rule with the entry set grows a crust there; without it,
+  a rule can only start from edges, corners and roofs. Of the 509 dead rules 163 have
+  all four entries, 329 have none, and the other 17 have one or three. So the shape of
+  the solids matters: in a test where each shape filled 8% of a small box, 361 of the
+  rules built something on boxes, 435 on arches, 479 to 500 on shapes with ledges or
+  slopes, and 507 on blobs. A surface that retreats with height (a ledge, a cone) leaves
+  fed material behind it to grow from; one that advances (a funnel) covers the growth.
+* **Pulsed feed.** The solids stay, but the rule reads them as empty for part of every
+  `pulse_period`. This almost only takes material away; what it shows is which growth
+  outlives being fed. Cladding breaks into storeys, one per pulse, and a roof grows only
+  if its solid was feeding when it ended.
+* **Unsuitable rules.** The box must stay empty unless fed, so rules with births from
+  nothing (table entry 0 set: not **quiescent**) do not suit it. No dead rule has them,
+  but about half of the static, complex, edge and grow pools do.
 
 ## 6. Running and testing rules (`analysis/dynamics.py`)
 
@@ -219,6 +251,20 @@ slow; partial damage *and* mid density).
   works better than maximising anything.
 * `search.sweep` builds and measures every combination of parameters and seeds. Run
   several seeds: the spread between rule draws can be as large as the effect studied.
+* A **chain** (`studies/rule_search.py`) is a walk through rule space: change the current
+  rule with a random **operator**, and move there if the result still behaves. Because
+  each step is tested, a chain gets much further from where it started than one big
+  random change could.
+* An **orbit** is a set of table entries that rotations and mirrors turn into each other;
+  a rule that gives one answer per orbit has that symmetry.
+* The **pattern score** (`rule_search.pattern_score`) tells noise from structure: the
+  spectral flatness of a rule's space-time, from an FFT. White noise has equal power at
+  every frequency and scores 0; any repeated or slanted arrangement scores higher.
+* **Coverage** (`studies/rule_database.py`) counts the **cells** (steps of density,
+  spindliness and activity) a family's rules reach. Rules are kept so that every cell
+  gets a similar number, not in proportion to how common they are.
+* **Input entropy** is how evenly a step looks up the table's entries. Ordered rules keep
+  it low and chaotic ones high; a rule whose entropy **swings** moves between the two.
 
 ## 9. Glossary
 
@@ -228,11 +274,14 @@ slow; partial damage *and* mid density).
 | ablation | removing one ingredient to see what it contributed |
 | assay | the fixed test conditions for a batch of rules |
 | bank (rule bank) | one rule table, selected by a cell's context |
+| boundary condition | what a CA reads beyond the edges of its lattice: wrapped or mirrored cells, or faces that hold a constant or a pattern |
 | burn-in | initial steps ignored before measuring |
 | context | the packed parent bits that select a rule bank |
 | DDA | digital differential analyser: the voxel-by-voxel ray walk in `render3D/render.py` |
 | despeckle | remove small loose solid bits from a volume and fill small holes (`post_effects.despeckle`) |
+| fed / starved | (Boundary Growth) a solid while the rule sees it as live / while a pulse makes the rule read it as empty |
 | heightfield | a surface with one height per (x, y), so no overhangs |
+| input entropy | how evenly one step looks up the entries of the rule table, in bits |
 | lambda | fraction of table entries that output 1 |
 | LWD | Life without Death: Life's B3 birth rule with every live cell surviving |
 | ladder | (LWD) a long thin growth finger; (hierarchy) a rung of the density trigger for rotations |
@@ -240,6 +289,7 @@ slow; partial damage *and* mid density).
 | outer-totalistic | depends on own state and the number of live neighbours |
 | persistence | weight ratio between successive octaves of a blend: below 1 the coarse octaves dominate |
 | post effect | an edit to a finished volume, whatever made it: despeckle, majority, dilate, erode, shell (`post_effects`); a field effect (fade, tilt, blur) edits a blend's float field before its threshold instead; written as text, such as `erode radius=1`, when a plan records it |
+| quiescent | of a rule: an empty lattice stays empty (table entry 0 is 0) |
 | soup | random initial state |
 | space-time | a CA's history, with time as an extra axis |
 | upsampling | enlarging a coarse octave to full size: linear (smooth), nearest (blocks) or soft (blurred blocks) |

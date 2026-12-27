@@ -28,8 +28,8 @@ import numpy as np
 from ..analysis import metrics
 from ..render3D import color
 from ..render3D.render import ColorMode, Scene, cut_if_dense, cut_octant
-from ..rulesets import (deposition, double_spacetime as dst, hierarchy, lattice_gas, life, lwd, octaves,
-                        triplanar as tri, wolfram)
+from ..rulesets import (boundary_growth, deposition, double_spacetime as dst, hierarchy, lattice_gas, life,
+                        lwd, octaves, triplanar as tri, wolfram)
 from . import (cityscape as city, deposition_shells as shells, double_spacetime as dst_study,
                moore_families, octave_mixes, saved, triplanar as tri_study)
 
@@ -431,6 +431,80 @@ def cityscape_twin(seed=3, size=None, banks=None):
     info = {}
     banks = _tables(info, banks, lambda: city.draw_banks(city.PLAN * 2, seed, scales))
     return _run_scene(city.make(banks, n, scales, ic_seed=seed), n, colour='height', info=info)
+
+
+# ---------------------------------------------------------------- boundary growth
+
+FED_COLOUR, STARVED_COLOUR = (0.21, 0.22, 0.26), (0.09, 0.095, 0.115)     # greys, duller than the growth
+
+
+def boundary_scene(run):
+    """A Scene of a boundary_growth.Growth: what grew, coloured by height, on its solids
+    in grey, darker where a pulse left them starved.  Of live walls only the two behind
+    are drawn (the near two would hide everything)."""
+    n, _, steps = run.solid.shape
+    fed = boundary_growth.wall_cells(run.boundary, n, steps)[:-1, :-1]      # the camera looks from high x, y to low
+    solid = fed.copy()
+    solid[1:, 1:], fed[1:, 1:] = run.solid, run.fed
+    volume = solid.copy()
+    volume[1:, 1:] |= run.volume
+
+    def colours(voxels, shape):
+        at = tuple(voxels.T)
+        rgb = color.ramp(voxels[:, 2] / max(shape[2] - 1, 1))
+        rgb[solid[at]] = STARVED_COLOUR
+        rgb[fed[at]] = FED_COLOUR
+        return rgb
+    return Scene(volume, ColorMode.custom(colours), info={'grown_density': float(run.volume.mean())})
+
+
+def _boundary(rule, seed, size, **settings):
+    return boundary_scene(boundary_growth.grow(life.parse_bank(rule), size or 128, seed=seed, **settings))
+
+
+@scene
+def boundary_crowns(seed=0, size=None):
+    """Boundary Growth on boxes with a pulsed feed: a dead rule that ignores the walls and
+    builds only on roofs, where a box ends while feeding."""
+    return _boundary('B5/S2456 ^34,289,304,466', seed, size or 112, solid_scale=16, pulse_period=16)
+
+
+@scene
+def boundary_storeys(seed=0, size=None):
+    """Boundary Growth on boxes fed 10 steps in 16: a dead rule whose ribbed cladding is
+    cut into storeys, under heaped roofs and thin spires."""
+    return _boundary('B36/S3478 ^23,73,80,393', seed, size or 112, solid_scale=16, pulse_period=16, pulse_duty=0.6)
+
+
+@scene
+def boundary_cladding(seed=0, size=None):
+    """Boundary Growth on boxes fed all the time: a dead rule that clads every wall in
+    upright ribs and a flared base, and leaves the roofs bare."""
+    return _boundary('B36/S35 ^203,249,312,366', seed, size or 112, solid_scale=16)
+
+
+@scene
+def boundary_scaffold(seed=0, size=None):
+    """Boundary Growth on mixed shapes: a dead rule that hangs an open lattice on one side
+    of each, ragged on slopes and in straight ribs on flat faces."""
+    return _boundary('B4/S36 ^20,28,266,346', seed, size or 112, solid_kind='mixed', solid_density=0.1,
+                     solid_scale=20)
+
+
+@scene
+def boundary_district(seed=0, size=None):
+    """Boundary Growth on mixed shapes: a dead rule that clads all of them, each in its own
+    way, from upright ribs on boxes to rough heaps on ledges and slopes."""
+    return _boundary('B38/S34 ^109,189,316,373', seed, size or 112, solid_kind='mixed', solid_density=0.1,
+                     solid_scale=20)
+
+
+@scene
+def boundary_hives(seed=0, size=None):
+    """Boundary Growth on funnels fed 10 steps in 16: a dead rule that wraps them in thick
+    bands, one per pulse, and heaps up on those that end while feeding."""
+    return _boundary('B346/S8 ^80,320,350,375', seed, size or 112, solid_kind='funnels', solid_scale=20,
+                     pulse_period=16, pulse_duty=0.6)
 
 
 # ---------------------------------------------------------------- saved finds
