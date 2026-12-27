@@ -56,6 +56,7 @@ knowledge of any analysis.
 | `octaves.py` | octave blending of any volume builders, one per level if wanted: linear, nearest or soft upsampling, explicit weights, a tie-breaking threshold, and hooks on each octave's enlarged field and on the weighted sum |
 | `lwd.py` | Life without Death birth fields, heightfields, ladders, LWD/GoL hybrid |
 | `lattice_gas.py` | 6-channel lattice-gas diffusion-limited aggregation |
+| `larger_than_life.py` | Larger than Life: 2D outer-totalistic rules on large windows (Moore, von Neumann, circle, hexagon, cross, saltire, checkerboard, Gaussian, frame, ring, custom; off centre if wanted) counted by FFT, Generations states, Golly/HROT rule text, and several rules taking turns on a schedule, stacked into a space-time volume |
 | `deposition.py` | box sums, frozen-deposition CA (+ bleed, + separate freezing and blocking boxes, + structured starts on a schedule, containers, obstacles and a non-wrapping cube, + each cell's freeze time, with selection of the solid by freeze time), macro/micro hangar |
 | `post_effects.py` | edits to a finished volume, whatever made it: a field thresholded at a density (ties broken by the neighbourhood if asked), despeckling (small solids removed, small voids filled), and box majority, dilate, erode and shell (one radius per axis if wanted); field effects for blends (fade, tilt, blur); all written as text (`'erode radius=1'`) so plans can record them |
 
@@ -82,6 +83,7 @@ specific to one kind of CA is named after it.
 | `triplanar.py` | triplanar `Design`s (three sheets, combiner tables, shear, post effects on the sheets), the survey, relief over combiner tables and thinning with height, and the designs picked with their variants, by exact settings |
 | `deposition_shells.py` | frozen deposition chosen and coloured by when each cell froze: a `Pick` (the run, the selection of its solid by freeze time, the colouring; also an octave builder), `match` (retries over seeds and seedings, keeping the run closest to target solid / parts / largest share, so picks keep their look at other sizes) and the configurations picked from the freeze-time renders and the shell searches, by exact settings; built by name like the other studied designs; shapes and layouts for structured starts (balls, planes, rods, tubes, spheres, tori, cube faces and edges, lattices, rings, helices, sparse lighting, staggered schedules), a size-independent `Start` a pick can carry, and the structured-start picks (`STARTED`, scenes `deposition_start*`) |
 | `octave_mixes.py` | octave blends of the double space-time and triplanar designs: a `Plan` (the design at each level, the blend's settings, and post effects on single octaves or the whole blend), the pools blends draw from, batch makers, the structure and texture presets, and the blends made so far (`data/octave_plans.json`) |
+| `ltl_mixes.py` | Larger than Life space-time volumes with 2-3 rules taking turns: random windows, rules and schedules, the liveliness screen, and the liked mixes (`EXEMPLARS`, by exact settings) |
 | `saved.py` | the catalogue of rules and configurations worth keeping (`data/saved_rules.json`) |
 | `experiments.py` | named experiments, each asking one question, printed beside the numbers recorded earlier |
 | `scenes.py` | named, ready-to-render recipes for every construction, scenes for saved rules, and `hierarchy_scene` for colouring any hierarchy's run |
@@ -107,6 +109,8 @@ and prints the samples you name as entries for `deposition_shells.PICKS`.
 `extend_shells.py` draws random extensions (core plus shells) into `out/extensions/`;
 `survey_boundaries.py` runs the rulesets from an empty start under each boundary
 design (`boundary_driven`) into `out/boundary_driven/`.
+`search_ltl.py` screens random Larger than Life rules and mixes of them taking turns
+(`ltl_mixes`) and draws the passes and some rejects into `out/ltl/`.
 
 ### The hierarchical CA in one paragraph
 

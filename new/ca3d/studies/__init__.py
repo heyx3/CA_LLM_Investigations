@@ -21,6 +21,8 @@ of CA is named after it.
                      structured starts
   boundary_driven    the rulesets from an empty start, with only a boundary to grow
                      from: boundary designs, adapters per ruleset, depth measures
+  ltl_mixes          Larger than Life with rules taking turns: draws, the screen, and
+                     the liked mixes
   saved              a catalogue of rules and configurations worth keeping
   experiments        named, re-runnable experiments, each asking one question
   scenes             named, ready-to-render recipes for every construction (and saved

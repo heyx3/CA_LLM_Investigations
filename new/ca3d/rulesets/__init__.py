@@ -20,6 +20,7 @@ does when run (its family, say) belongs in ca3d.studies.
   octaves           octave blending of any volume builders, per level
   lwd               Life without Death birth fields and the LWD / GoL hybrid
   lattice_gas       lattice-gas DLA
+  larger_than_life  Larger than Life on any window, counted by FFT; rules taking turns
   deposition        box sums, frozen deposition, macro/micro hangar
   extensions        concentric shells, each grown by its own CA around a frozen core
   post_effects      edits to a finished volume, whatever made it: threshold at a
