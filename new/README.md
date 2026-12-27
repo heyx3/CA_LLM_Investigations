@@ -158,13 +158,15 @@ python scripts/search_rules.py prune --mb 10         # -> out/rule_search/databa
 python scripts/search_rules.py report                # coverage maps, sample renders
 ```
 
-The search saves everything that is not noise. `prune` then judges a shortlist, and the
+The search saves everything that is not noise (told by an FFT: how far a rule's space-time
+spectrum is from flat). `prune` then judges a shortlist, and the
 rules of today's pools, from new random starts and deals a budget (the size of the C++ `.inl`) evenly over the density,
 spindliness and activity each family can reach; it can be repeated at other sizes without
 searching again. What counts as noise, how much of the budget "unknown" rules get and
 every other judgement call is a named setting: see `Settings` in `rule_search.py` and
 `Choices` in `rule_database.py`, and `--set NAME=VALUE`. The pools that scenes draw from
-(`data/rule_pools.npz`) are not touched.
+(`data/rule_pools.npz`) are not touched. Every command adds its timings and counts to
+`timing.txt` in the search folder.
 
 ## Searching for interesting rules
 

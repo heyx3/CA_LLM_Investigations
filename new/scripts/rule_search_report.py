@@ -114,11 +114,11 @@ def samples_sheet(path, database, pools, folder):
     sheets.labelled_sheet(rows, path, 'Rules of each family, run alone and stood up in time', thumb=230)
 
 
-def write(folder):
+def write(folder, log=print):
     folder = Path(folder)
     pools, new = rule_database.load(folder / 'database.npz')
     now = families.load_traits()
-    print(f'{"family":10}{"rules now":>10}{"cells":>7}{"busiest":>9}{"rules new":>12}{"cells":>7}{"busiest":>9}')
+    log(f'{"family":10}{"rules now":>10}{"cells":>7}{"busiest":>9}{"rules new":>12}{"cells":>7}{"busiest":>9}')
     for name in rule_search.GROUPS:
         line = f'{name:10}'
         for source, width in ((now, 10), (new, 12)):
@@ -127,7 +127,7 @@ def write(folder):
                 line += f'{len(source[name]["density"]):{width},}{cells:7}{busiest:9.0%}'
             else:
                 line += f'{"-":>{width}}{"-":>7}{"-":>9}'
-        print(line)
+        log(line)
     total = sum(map(len, pools.values()))
     coverage_sheet(folder / 'coverage.png', now, new, f'What each family covers: {total:,} rules')
     with np.load(folder / 'database.npz') as data:

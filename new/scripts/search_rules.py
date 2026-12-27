@@ -11,10 +11,14 @@ not run again; --mb is the size of the C++ .inl file, in millions of bytes.  Wha
 searched for and what is kept are explained in ca3d/studies/rule_search.py and
 rule_database.py; every judgement call is a field of rule_search.Settings or
 rule_database.Choices, and can be changed here: --set unknown_weight=3 noise_share=0.
+
+Each command also adds its timings and counts to timing.txt in the folder.
 """
 import argparse
 import os
+import platform
 import sys
+import time
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -55,13 +59,39 @@ def rules_for(megabytes):
     return count
 
 
-def prune(args):
+def cpu_name():
+    if os.name == 'nt':
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
+            return winreg.QueryValueEx(key, 'ProcessorNameString')[0].strip()
+    return platform.processor() or platform.machine()
+
+
+def logger(folder, title):
+    """A print that also appends to `folder`/timing.txt, under a heading that says what
+    was run on what (no paths or names, so the file can be shared)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / 'timing.txt'
+
+    def log(text=''):
+        print(text)
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(f'{text}\n')
+    log(f'=== {title}, {time.strftime("%Y-%m-%d %H:%M")}: {cpu_name()}, {os.cpu_count()} threads, '
+        f'Python {platform.python_version()}, numpy {np.__version__}')
+    return log
+
+
+def prune(args, log):
     choices = changed(rule_database.Choices(), args.set)
-    database = rule_database.prune(args.folder, rules_for(args.mb), choices, args.jobs, args.seed)
+    log(f'aiming for {args.mb:g} MB; {choices}')
+    database = rule_database.prune(args.folder, rules_for(args.mb), choices, args.jobs, args.seed, log)
+    began = time.time()
     path = args.folder / 'database.npz'
     rule_database.save(path, database, choices)
     size = export_rules_cpp.write(args.folder / 'cpp', *rule_database.load(path))
-    print(f'wrote {path} and {args.folder / "cpp"} (.inl {size / 1e6:.2f} MB)')
+    log(f'  [{time.time() - began:7.1f} s] writing: .inl {size / 1e6:.2f} MB')
+    print(f'wrote {path} and {args.folder / "cpp"}')
 
 
 def main():
@@ -75,17 +105,21 @@ def main():
     p.add_argument('--set', nargs='+', metavar='NAME=VALUE', help='change a judgement call')
     args = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)         # so a log file shows progress too
+    log, began = logger(args.folder, args.what), time.time()
     if args.what == 'search':
         rule_search.search(args.folder, args.hours * 3600, args.seed, args.jobs,
-                           settings=changed(rule_search.Settings(), args.set))
+                           settings=changed(rule_search.Settings(), args.set), log=log)
     elif args.what == 'prune':
         try:
-            prune(args)
+            prune(args, log)
         except KeyboardInterrupt:
+            log(f'stopped after {(time.time() - began) / 60:.1f} min')
             sys.exit('stopped; the rules judged so far are kept, and prune will continue from there')
     else:
         import rule_search_report
-        rule_search_report.write(args.folder)
+        rule_search_report.write(args.folder, log)
+    log(f'{args.what} took {(time.time() - began) / 60:.1f} min\n')
+    print(f'timings and counts: {args.folder / "timing.txt"}')
 
 
 if __name__ == '__main__':

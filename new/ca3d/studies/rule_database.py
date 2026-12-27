@@ -43,7 +43,10 @@ class Choices:
     cells: int = 10                 # steps per trait: cells are 0.1 wide
     unknown_weight: float = 2.0     # unknown cells get this many times a family cell's share
     blank_weight: float = 0.25      # rules that empty or fill the scene from every start get this share
-    noise_share: float = 0.05       # noise may be at most this share of the unknown rules
+    noise_below: float = 0.25       # unknown rules with a lower pattern score are noise,
+    noise_share: float = 0.05       # which may be at most this share of the unknown rules
+    solid_above: float = 0.9        # unknown rules this full, with only small holes, get
+    solid_weight: float = 0.25      # this share
     oversample: float = 2.0         # rules judged for every rule wanted
     flickers: float = 0.3           # unknown rules: "flickers" if it matches 2 steps ago this much better than 1,
     moves: float = 0.3              # "moves" above this drift,
@@ -52,7 +55,7 @@ class Choices:
 
 
 JUDGE_STARTS = (101, 102, 103)      # seeds of the new random starts; a family member passes from all
-JUDGE_VERSION = 1                   # bump after changing what `judge` measures
+JUDGE_VERSION = 2                   # bump after changing what `judge` measures
 EXTRA = ('fed', 'entropy', 'entropy swing')     # metrics only judged rules have
 ALL_METRICS = rs.METRICS + EXTRA
 
@@ -240,20 +243,40 @@ def behaviour(values, sensitive, choices):
             (values[:, M['size']] > choices.large) * 4 + np.asarray(sensitive) * 8)
 
 
+def is_solid(values, choices):
+    """Nearly full lattices with only small holes: patterned, but dull to look at.  The
+    sparse start may also die out."""
+    dense, half, sparse = values[:, :3].T
+    full = np.minimum(dense, half) > choices.solid_above
+    return full & ((sparse > choices.solid_above) | (sparse < 0.02)) & (values[:, rs.M['size']] < choices.large)
+
+
+def thin(keys, most, rng):
+    """Indices, in order, of at most `most` random rows for each different key."""
+    order = rng.permutation(len(keys))
+    order = order[np.argsort(keys[order], kind='stable')]
+    starts = np.flatnonzero(np.r_[True, np.diff(keys[order]) != 0])
+    sizes = np.diff(np.r_[starts, len(keys)])
+    return np.sort(order[np.arange(len(keys)) - np.repeat(starts, sizes) < most])
+
+
 def choose(group, traits, values, sensitive, count, choices, rng, most=4000):
     """Indices of about `count` rules (see the module docstring).  `group` numbers the
-    families, rs.UNKNOWN the unknown.  A cell with more than `most` rules is first cut
-    to that many at random, to keep `spread` quick."""
+    families, rs.UNKNOWN the unknown.  A cell with more than `most` rules (or ten times its
+    even share) is first cut to that many at random: a long search finds millions."""
     group, trait_cell = np.asarray(group), rs.trait_cells(traits, choices.cells)
-    noise = (group == rs.UNKNOWN) & rs.is_noise(values)
-    blank = rs.is_blank(values)
+    noise = (group == rs.UNKNOWN) & rs.is_noise(values, choices.noise_below)
+    dull = np.where(rs.is_blank(values), 1, np.where((group == rs.UNKNOWN) & is_solid(values, choices), 2, 0))
     kind = np.where(group == rs.UNKNOWN, behaviour(values, sensitive, choices), 0)
-    points = comparable(values, choices.alike)
+    keys = (((trait_cell * 3 + dull) * 16 + kind) * 2 + noise) * len(rs.GROUPS) + group
+    rows = thin(keys, max(most, 10 * count // len(np.unique(keys))), rng)
+    group, trait_cell, noise, dull, kind = (a[rows] for a in (group, trait_cell, noise, dull, kind))
+    points = comparable(np.asarray(values)[rows], choices.alike)
 
-    def pick(rows, total):
-        cells, at = np.unique(np.column_stack([group, trait_cell, blank, kind])[rows], axis=0, return_inverse=True)
+    def pick(members, total):
+        cells, at = np.unique(np.column_stack([group, trait_cell, dull, kind])[members], axis=0, return_inverse=True)
         at = at.ravel()
-        weight = np.where(cells[:, 2] == 1, choices.blank_weight, 1.0)
+        weight = np.array([1.0, choices.blank_weight, choices.solid_weight])[cells[:, 2]]
         # the kinds in one unknown cell split its weight
         _, whole, kinds = np.unique(cells[:, :3], axis=0, return_inverse=True, return_counts=True)
         weight *= np.where(cells[:, 0] == rs.UNKNOWN, choices.unknown_weight, 1) / kinds[whole.ravel()]
@@ -263,9 +286,7 @@ def choose(group, traits, values, sensitive, count, choices, rng, most=4000):
         out = []
         for c, end in enumerate(ends):
             if quota[c]:
-                inside = rows[order[ends[c - 1] if c else 0:end]]
-                if len(inside) > max(most, quota[c]):
-                    inside = rng.choice(inside, max(most, quota[c]), replace=False)
+                inside = members[order[ends[c - 1] if c else 0:end]]
                 out.append(inside[spread(points[inside], quota[c])])
         return np.concatenate(out) if out else np.zeros(0, int)
 
@@ -279,7 +300,7 @@ def choose(group, traits, values, sensitive, count, choices, rng, most=4000):
         if len(chosen) + allowed > count:
             chosen = pick(quiet, count - allowed)
         chosen = np.concatenate([chosen, pick(static, allowed)])
-    return chosen
+    return rows[chosen]
 
 
 def _rarest(member):
@@ -303,6 +324,31 @@ def _emptiest(member, trait_cell):
     return group
 
 
+def stopwatch(log):
+    """lap(what): log the seconds since the last lap."""
+    last = time.time()
+
+    def lap(what):
+        nonlocal last
+        now = time.time()
+        log(f'  [{now - last:7.1f} s] {what}')
+        last = now
+    return lap
+
+
+def reach(found, group, cells, kinds):
+    """How many cells the first 1/16, 1/8 ... of the search had reached, as text: when
+    these stop growing, searching longer finds more of the same."""
+    order = np.lexsort([found['shard'], found['run']])
+    lines = []
+    for name, rows in (('families', order[group[order] != rs.UNKNOWN]), ('unknown', order[group[order] == rs.UNKNOWN])):
+        keys = (cells * 16 + kinds)[rows] * len(rs.GROUPS) + group[rows]
+        counts = [len(np.unique(keys[:len(keys) // part])) for part in (16, 8, 4, 2, 1)]
+        lines.append(f'cells reached by 1/16, 1/8, 1/4, 1/2 and all of the search, {name}: '
+                     + ', '.join(f'{c:,}' for c in counts))
+    return lines
+
+
 def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print, pools=None):
     """Choose about `count` of the rules a search saved in `folder` and of `pools`
     (default: the family pools, judged like the rest).  Returns a database:
@@ -310,19 +356,26 @@ def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print, pools=
     (ALL_METRICS), 'source' numbers into rs.SOURCES}, by group and then density.
     `count` may be a function of the judged tables."""
     rng = np.random.default_rng(seed)
+    lap = stopwatch(log)
     found = rs.load_found(folder)
-    log(f'{len(found["tables"]):,} different rules found')
+    lap(f'loading: {len(found["tables"]):,} different rules found')
     most = count if isinstance(count, int) else count(found['tables'][:5000])
     member = np.unpackbits(found['member'], axis=1, count=len(rs.FAMILIES)).astype(bool)
     values = found['values'].astype(np.float32)
-    short = choose(_rarest(member), rs.quick_traits(values), values, np.zeros(len(values), bool),
+    quick = _rarest(member)
+    for line in reach(found, quick, rs.trait_cells(rs.quick_traits(values), choices.cells),
+                      np.where(quick == rs.UNKNOWN, behaviour(values, np.zeros(len(values), bool), choices), 0)):
+        log('  ' + line)
+    short = choose(quick, rs.quick_traits(values), values, np.zeros(len(values), bool),
                    int(most * choices.oversample), choices, rng)
+    lap(f'shortlisting: {len(short):,} rules')
     pools = families.load_pools() if pools is None else pools
     known = np.unique(np.packbits(np.concatenate(list(pools.values())), axis=1), axis=0)
     known = known[~np.isin(_keys(known), _keys(found['tables'][short]))]
     source = np.concatenate([found['source'][short], np.zeros(len(known), np.uint8)])     # 0: pool
     result = judged(np.concatenate([found['tables'][short], known]), folder, jobs, log)
 
+    lap(f'judging: {len(source):,} rules, with {len(known):,} from the pools')
     if not isinstance(count, int):
         count = count(result['tables'])
     sure = result['passes'] == len(JUDGE_STARTS)
@@ -330,7 +383,16 @@ def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print, pools=
     sensitive = (group == rs.UNKNOWN) & result['passes'].any(axis=1)
     chosen = choose(group, result['traits'], result['metrics'], sensitive, count, choices, rng)
     chosen = chosen[np.lexsort([result['traits'][chosen, 0], group[chosen]])]
-    log(f'{len(source):,} judged, {len(chosen):,} chosen of {count:,} wanted')
+    lap(f'choosing: {len(chosen):,} rules of {count:,} wanted')
+    noise = rs.is_noise(result['metrics'], choices.noise_below) & (group == rs.UNKNOWN)
+    log(f'  {"":10}{"found":>12}{"shortlist":>12}{"judged so":>12}{"chosen":>10}{"cells":>8}')
+    cell = rs.trait_cells(result['traits'], choices.cells)
+    for g, name in enumerate(rs.GROUPS):
+        mine = chosen[group[chosen] == g]
+        log(f'  {name:10}{(quick == g).sum():12,}{(quick[short] == g).sum():12,}{(group == g).sum():12,}'
+            f'{len(mine):10,}{len(np.unique(cell[mine])):8,}')
+    log(f'  unknown rules judged: {noise.sum():,} noise, {sensitive.sum():,} in a family from some starts; '
+        f'chosen: {noise[chosen].sum():,} and {sensitive[chosen].sum():,}')
     return {'tables': result['tables'][chosen], 'group': group[chosen].astype(np.uint8),
             'traits': result['traits'][chosen], 'metrics': result['metrics'][chosen],
             'sensitive': sensitive[chosen], 'source': source[chosen]}

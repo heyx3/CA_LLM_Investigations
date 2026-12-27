@@ -257,6 +257,9 @@ slow; partial damage *and* mid density).
   random change could.
 * An **orbit** is a set of table entries that rotations and mirrors turn into each other;
   a rule that gives one answer per orbit has that symmetry.
+* The **pattern score** (`rule_search.pattern_score`) tells noise from structure: the
+  spectral flatness of a rule's space-time, from an FFT. White noise has equal power at
+  every frequency and scores 0; any repeated or slanted arrangement scores higher.
 * **Coverage** (`studies/rule_database.py`) counts the **cells** (steps of density,
   spindliness and activity) a family's rules reach. Rules are kept so that every cell
   gets a similar number, not in proportion to how common they are.

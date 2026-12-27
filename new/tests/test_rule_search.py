@@ -35,6 +35,33 @@ def test_motion_points_the_way_patterns_move():
     assert np.array_equal(np.sign(moves), -np.sign(np.array(life.NEIGHBOUR_OFFSETS)))
 
 
+def test_pattern_score_tells_noise_from_patterns():
+    rng = np.random.default_rng(0)
+    frames = rule_search.FRAMES
+    for p in (0.1, 0.5, 0.9):
+        assert np.abs(rule_search.pattern_score(rng.random((50, 96, 96, frames)) < p)).max() < 0.1
+    still = np.repeat(rng.random((1, 96, 96, 1)) < 0.5, frames, axis=-1)
+    # noise that only moves: no frame resembles the last one in place, but it makes slanted rods
+    moving = np.stack([np.roll(still[..., 0], (t, t), axis=(1, 2)) for t in range(frames)], axis=-1)
+    checker = (np.indices((96, 96, frames)).sum(axis=0) % 2 == 0)[None]
+    for pattern in (still, moving, checker):
+        assert rule_search.pattern_score(pattern)[0] > 1
+    assert rule_search.pattern_score(np.zeros((1, 96, 96, frames)))[0] == 0
+
+
+def test_moving_rules_are_not_noise():
+    _, values = rule_search.measure(families.SHIFT_RULES, seed=1)
+    assert not rule_search.is_noise(values, rule_database.Choices().noise_below).any()
+
+
+def test_found_rules_with_other_metrics_are_refused(tmp_path):
+    core = rule_search.Core(0, width=2)
+    core.step()
+    rule_search._write(tmp_path / 'found_001_00_0000.npz', {**core.take(), 'metrics': np.array(['older'])})
+    with pytest.raises(ValueError, match='other metrics'):
+        rule_search.load_found(tmp_path)
+
+
 def test_symmetrized_rules_have_the_symmetry():
     rng = np.random.default_rng(0)
     table = rng.integers(0, 2, 512).astype(np.uint8)
@@ -114,26 +141,59 @@ def test_spread_picks_far_apart_and_keeps_duplicates_for_last():
     assert sorted(rule_database.spread(points, 5)) == [0, 1, 2, 3, 4]
 
 
+def test_thin():
+    rng = np.random.default_rng(6)
+    keys = rng.permutation(np.repeat([7, 3, 5], [100, 4, 20]))
+    kept = rule_database.thin(keys, 10, rng)
+    assert (np.diff(kept) > 0).all()
+    assert [int((keys[kept] == k).sum()) for k in (7, 3, 5)] == [10, 4, 10]
+
+
 def test_choose_covers_cells_evenly_and_limits_noise_and_blanks():
     rng = np.random.default_rng(4)
     n = 3000
     traits = np.column_stack([np.full(n, 0.35), np.full(n, 0.1), np.where(np.arange(n) < 2900, 0.15, 0.75)])
     values = rng.random((n, len(rule_database.ALL_METRICS))).astype(np.float32)
-    values[:, :3], values[:, rule_search.M['structure']] = 0.5, 0.9
+    values[:, :4], values[:, rule_search.M['pattern']] = 0.5, 0.9
     choices = rule_database.Choices()
     few = np.zeros(n, bool)
     # two cells of one family, 2900 rules and 100: the same number from each
     chosen = rule_database.choose(np.zeros(n, int), traits, values, few, 100, choices, rng)
     assert len(set(chosen)) == 100 and (chosen >= 2900).sum() == 50
     # the crowded cell empties the lattice: a quarter of the other's share
-    values[:2900, :3] = 0
+    values[:2900, :4] = 0
     chosen = rule_database.choose(np.zeros(n, int), traits, values, few, 100, choices, rng)
     assert (chosen < 2900).sum() == 20
     # unknown noise stays within its share
-    values[:, :3] = 0.5
-    values[:2900, rule_search.M['structure']] = 0.01
+    values[:, :4] = 0.5
+    values[:2900, rule_search.M['pattern']] = 0.01
     chosen = rule_database.choose(np.full(n, rule_search.UNKNOWN), traits, values, few, 100, choices, rng)
     assert (chosen >= 2900).sum() == 95 and (chosen < 2900).sum() == 5
+
+
+def test_counts_add_up():
+    core = rule_search.Core(3, width=16)
+    for _ in range(3):
+        core.step()
+    tried, moved, known, noise, blank = core.by_source.sum(axis=0)
+    rows = core.take()
+    assert tried == 48 and moved == rows['moved'].sum() and tried - noise - blank == len(rows['tables'])
+    member = np.unpackbits(rows['member'], axis=1, count=len(rule_search.FAMILIES))
+    assert known == member.any(axis=1).sum()
+    assert core.by_group.tolist() == member.sum(axis=0).tolist() + [len(member) - known]
+    report = {'tried': tried, 'first': 1.0, 'last': 5.0, 'chains': core.chains, 'source': core.by_source,
+              'group': core.by_group, 'seconds': core.seconds}
+    text = '\n'.join(rule_search.summary({0: report, 1: report}, began=0.0))
+    assert 'median 12.00' in text and 'after 1.0 to 1.0 s' in text
+
+
+def test_nearly_solid_rules():
+    values = np.zeros((6, len(rule_database.ALL_METRICS)), np.float32)
+    #                 full,          but not if sparse, sometimes empty,  half full,      nothing,      large holes
+    values[:, :3] = [[.95, .95, .95], [.95, .95, .01], [.95, .01, .01], [.95, .5, .95], [.01, .01, 0], [.95, .95, .95]]
+    values[5, rule_search.M['size']] = 0.5
+    solid = rule_database.is_solid(values, rule_database.Choices())
+    assert solid.tolist() == [True, True, False, False, False, False]
 
 
 def test_search_prune_and_load(tmp_path):
@@ -144,7 +204,7 @@ def test_search_prune_and_load(tmp_path):
     core = rule_search.Core(5, width=16)
     for _ in range(2):
         core.step()
-    rule_search._write(tmp_path / 'found_001_00_0000.npz', core.take())
+    rule_search.save_found(tmp_path / 'found_001_00_0000.npz', core.take())
     assert rule_search.next_run(tmp_path) == 2
     found = rule_search.load_found(tmp_path)
     assert len(np.unique(found['tables'], axis=0)) == len(found['tables'])

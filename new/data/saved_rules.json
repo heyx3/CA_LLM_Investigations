@@ -32,7 +32,7 @@
     "settings": {
       "n": 64,
       "steps": 64,
-      "burn": 40,
+      "burn": 10,
       "p0": 0.5,
       "init": "coin",
       "seed": 1,
