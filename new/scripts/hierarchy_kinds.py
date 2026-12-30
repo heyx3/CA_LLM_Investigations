@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ca3d.render3D import sheets                                 # noqa: E402
 from ca3d.render3D.render import Camera, Scene, cut_if_dense, cut_octant     # noqa: E402
-from ca3d.studies import hierarchy_kinds as hk, moore_families    # noqa: E402
+from ca3d.studies import hierarchy_kinds as hk    # noqa: E402
 from ca3d.studies.scenes import hierarchy_scene                  # noqa: E402
 
 OUT_ROOT = Path(__file__).resolve().parent.parent / 'out' / 'hier_kinds'
@@ -150,13 +150,11 @@ def main():
         return
     if args.per_kind:
         start = len(load(log))
-        pools = moore_families.load_pools()
-        traits = moore_families.load_traits(pools)
         rng = np.random.default_rng([args.seed, start])
         rows = []
         for kind in args.kinds:
             for _ in range(args.per_kind):
-                rows.append({'id': start + len(rows), 'draw': hk.draw(kind, rng, pools, traits)})
+                rows.append({'id': start + len(rows), 'draw': hk.draw(kind, rng)})
         with ProcessPoolExecutor(args.jobs) as pool, log.open('a') as f:
             for row in pool.map(run_and_render, rows, [out] * len(rows), [args.res] * len(rows)):
                 f.write(json.dumps(row) + '\n')

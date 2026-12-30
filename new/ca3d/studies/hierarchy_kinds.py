@@ -1,5 +1,8 @@
 """New kinds of hierarchical scene: hand-designed *roles* for every layer of a
-hierarchy (rulesets/hierarchy.py), each role a rule family (studies/moore_families.py).
+hierarchy (rulesets/hierarchy.py), each role a rule family.
+
+Not translated yet: the recipes still name the ten old families, so `draw` refuses to run.  Their
+exact old rules and renders are kept by legacy_scenes.py, and EXEMPLARS rebuild as before.
 
 The cityscape gives every coarse layer the slow family and the fine layer a plan of
 dead / static / complex: the coarse layers lay out still territories, the fine layer
@@ -134,7 +137,7 @@ solid, uncorrelated noise or a frozen extrusion.  Liked draws are kept in EXEMPL
 import numpy as np
 
 from ..rulesets import hierarchy, initial
-from . import cityscape, moore_families
+from . import cityscape, ordered_families
 from .hierarchy_designs import downsample
 
 N = 144
@@ -1353,17 +1356,14 @@ def _label(entry):
     return entry if isinstance(entry, str) else entry[0]
 
 
-def draw(kind, rng, pools=None, traits=None):
+def draw(kind, rng, pools=None, parameters=None):
     """One draw of `kind` as data: its layout and its exact tables.  A kind may return
     a fifth item, extra keys for the draw ('stagger': False aligns the layers' update
     steps, see `build`)."""
-    pools = moore_families.load_pools() if pools is None else pools
-    if traits is None:
-        traits = moore_families.load_traits(pools)
     layout = KINDS[kind](rng)
     scales, periods, starts, plans = layout[:4]
     banks = [np.stack([built_table(e) if isinstance(e, str) and e.startswith(BUILT)
-                       else moore_families.draw_plan([e], rng, pools, traits)[0] for e in p]) for p in plans]
+                       else ordered_families.draw_plan([e], rng, pools, parameters)[0] for e in p]) for p in plans]
     labels = [[_label(e) for e in p] for p in plans]
     d = {'kind': kind, 'scales': list(scales), 'periods': list(periods), 'starts': starts,
          'banks': hierarchy.format_banks(banks, labels), 'ic_seed': int(rng.integers(2 ** 31))}

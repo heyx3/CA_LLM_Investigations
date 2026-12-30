@@ -15,7 +15,7 @@ space-time volumes, and renders each one coloured by its coarse layers:
     value       =  1.0 (layer 0 already decides solid or empty)
 
 Swaps fall into four kinds: within a layer or between layers, crossed with within a family
-or between moore_families.  Results are summarised per kind and per slot.  Pairs holding identical
+or between families.  Results are summarised per kind and per slot.  Pairs holding identical
 banks are listed and skipped (the slow pool repeats rules, so some coarse slots share one).
 No aesthetic score is computed; the change measures are:
 
@@ -70,7 +70,7 @@ from ca3d.analysis import metrics, search                            # noqa: E40
 from ca3d.render3D import sheets                                     # noqa: E402
 from ca3d.render3D.render import PostFX, save_png                     # noqa: E402
 from ca3d.rulesets import hierarchy                                   # noqa: E402
-from ca3d.studies import cityscape as city, moore_families, scenes    # noqa: E402
+from ca3d.studies import cityscape as city, scenes    # noqa: E402
 from ca3d.studies.hierarchy_designs import slot_name                  # noqa: E402
 
 MEASURES = ('density', 'pillars', 'void', 'streaks', 'coherence', 'parts', 'largest_part',
@@ -142,13 +142,13 @@ class Edit:
 
 
 def slots_of(ca, plan):
-    """Every bank position of a cityscape CA.  Layer 0's families come from the plan;
-    the coarse layers all draw from the slow pool (see cityscape.make)."""
-    slots = []
+    """Every bank position of a cityscape CA.  Layer 0's roles come from the plan;
+    the others' are cityscape.coarse_roles."""
+    slots, coarse = [], city.coarse_roles(len(ca.layers) - 1)
     for i, layer in enumerate(ca.layers):
         n_ctx = len(layer.rules)
         for c in range(n_ctx):
-            slots.append(Slot(i, c, n_ctx.bit_length() - 1, plan[c] if i == 0 else 'slow'))
+            slots.append(Slot(i, c, n_ctx.bit_length() - 1, plan[c] if i == 0 else coarse[i - 1]))
     return slots
 
 
@@ -211,12 +211,6 @@ def exposure(ca, steps):
                 counts[i] += np.bincount(ca.context(i).ravel(), minlength=len(counts[i]))
         ca.step()
     return [c / c.sum() for c in counts]
-
-
-def pool_index(bank, pool):
-    """Position of `bank` in its family's pool (-1 if it is not there)."""
-    hits = np.flatnonzero((np.asarray(pool) == bank).all(axis=1))
-    return int(hits[0]) if hits.size else -1
 
 
 # ---------------------------------------------------------------- colour and sheets
@@ -363,7 +357,7 @@ def main():
     else:
         plan = city.PLANS[args.plan]
         tables = (city.reference_banks() if args.seed is None
-                  else city.draw_banks(plan, args.seed, pools=moore_families.load_pools()))
+                  else city.draw_banks(plan, args.seed))
         args.rules = 'the reference cityscape' if args.seed is None else f'rule draw {args.seed}'
         first = 3 if args.seed is None else args.seed
         label = 'reference' if args.seed is None else f'seed{args.seed}'
@@ -371,7 +365,7 @@ def main():
     out = args.out or ROOT / 'out' / 'swaps' / f'{label}-{args.mode}'
     renders = out / 'renders'
     renders.mkdir(parents=True, exist_ok=True)
-    families = city.plan_design(plan, city.SCALES[:len(tables)]).slot_families()
+    families = city.plan_design(plan, city.SCALES[:len(tables)]).slot_roles()
     banks_text = hierarchy.format_banks(tables, families)
     (out / 'banks.json').write_text(json.dumps({'rules': args.rules, 'banks': banks_text}, indent=1),
                                     encoding='utf-8')
@@ -434,7 +428,6 @@ def main():
     unswapped_mean = next(r for r in means if r['kind'] == 'unswapped')
 
     shares = exposure(build(None, ic_seeds[0]), args.steps)
-    pools = moore_families.load_pools()        # only to report where each bank sits in its pool
     distinct = []           # one letter per distinct table, in slot order
     for s in slots:
         if not any(np.array_equal(d, bank(s)) for d in distinct):
@@ -445,7 +438,6 @@ def main():
         letter = next(chr(65 + k) for k, d in enumerate(distinct) if np.array_equal(d, bank(s)))
         slots_table.append({
             'slot': s.name, 'family': s.family, 'bank': letter,
-            'pool_index': pool_index(bank(s), pools[s.family]),
             'exposure': float(shares[s.layer][s.context]), 'edits': len(moved),
             'mean_jaccard': float(np.mean([r['jaccard'] for r in moved])) if moved else math.nan,
             'mean_shift': float(np.mean([r['shift'] for r in moved])) if moved else math.nan})

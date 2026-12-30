@@ -10,6 +10,8 @@ one CSV per table.  Experiments that draw rule sets from the family pools also w
 sets recorded in DIR instead of drawing again (the pools may have changed since):
 
     python scripts/run_experiment.py context_plans --rulesets out/experiments
+
+data/legacy_rulesets has records drawn from the older rule families.
 """
 import argparse
 import inspect
@@ -56,9 +58,10 @@ def main():
         log(' '.join(fn.__doc__.split()))
         t0 = time.perf_counter()
         kw = {}
-        if args.rulesets:
-            if 'rulesets' not in inspect.signature(fn).parameters:
-                parser.error(f'{name} does not draw rule sets')
+        draws = 'rulesets' in inspect.signature(fn).parameters
+        if args.rulesets and not draws and not args.all:
+            parser.error(f'{name} does not draw rule sets')
+        if args.rulesets and draws:
             kw['rulesets'] = json.loads((args.rulesets / f'{name}.rulesets.json').read_text(encoding='utf-8'))
             log(f'(rule sets replayed from {args.rulesets / f"{name}.rulesets.json"})')
         tables = fn(quick=args.quick, log=log, **kw)

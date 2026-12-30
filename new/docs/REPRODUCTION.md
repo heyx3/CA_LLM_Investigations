@@ -76,9 +76,11 @@ uncertainty:
 
 ## Deliberate deviations
 
-* Rule pools: each family's members come from a census of all 262,144 life-like rules
-  instead of the original random samples, and every perturbed or blended table is
-  checked against its family again (see `studies/moore_families.py`).  The reference
+* Rule pools: the original families have been replaced by five others, and the pools are
+  chosen from a wide search instead of random samples (see `studies/ordered_families.py`).
+  Scenes drawn from the older families are kept as exact rules (`studies/legacy_scenes.py`),
+  and `run_experiment.py --rulesets data/legacy_rulesets` replays the experiments that
+  drew their own.  The reference
   cityscape and the replayed pool searches don't use the pools (see the seed-3
   cityscape above), so none of the reproduced numbers move.
 * Lattice gas: bounce-back used to overwrite the bounced particles of half the channels;

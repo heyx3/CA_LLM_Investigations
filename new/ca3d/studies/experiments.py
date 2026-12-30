@@ -28,7 +28,7 @@ from ..analysis.dynamics import Assay
 from ..analysis.search import Criterion, Pipeline, Stage, Table
 from ..rulesets import (deposition, double_spacetime as dst, hierarchy, initial, lattice_gas as lgca, life,
                         lwd, octaves, post_effects, triplanar, wolfram)
-from . import cityscape, moore_families
+from . import cityscape, ordered_families
 from .hierarchy_designs import DrawLog
 
 EXPERIMENTS = {}
@@ -59,7 +59,7 @@ def _timed(fn):
 # ---------------------------------------------------------------- recorded rules
 # What the replays below reproduce: the family criteria and B/S rule lists as recorded
 # when the original rule pools were built.  They are copied here, not read from
-# studies.moore_families, so the families can change without changing what is replayed.
+# studies.ordered_families, so the families can change without changing what is replayed.
 
 RECORDED_DENSE = Assay(p0=0.85, burn=45)      # dense soup: dead and static are judged from it
 RECORDED_COIN = Assay(init='coin')            # fair-coin soup: slow is judged from it
@@ -240,14 +240,11 @@ def native3d_census(quick=False, log=print):
 
 # ================================================================ the hierarchical CA
 
-def _pools():
-    return moore_families.load_pools()
-
-
 # Experiments that draw rule sets from the pools take `rulesets`: the records of an
 # earlier run (its 'rulesets' table, saved by scripts/run_experiment.py as
 # NAME.rulesets.json).  Given them, they rerun on exactly those tables instead of
-# drawing; either way they return every rule set they used as a 'rulesets' table.
+# drawing; either way they return every rule set they used as a 'rulesets' table.  data/legacy_rulesets
+# has the rule sets of a full run of each from the older rule families.
 
 def _rulesets_table(draws):
     return Table(draws.records())
@@ -296,12 +293,12 @@ def cityscape_contexts(quick=False, log=print):
     enrichment = metrics.enrichment(streak, ctx, 8, within=fine)
     whole = metrics.enrichment(streak, ctx, 8)
     plan = cityscape.PLAN
-    t = Table([{'context': c, 'family': plan[c], 'volume': float((ctx == c).mean()),
+    t = Table([{'context': c, 'role': plan[c], 'volume': float((ctx == c).mean()),
                 'solid share': metrics.share(fine & (ctx == c), fine),
                 'streak enrichment': float(enrichment[c]), 'vs whole volume': float(whole[c])}
                for c in range(8)])
     _report(log, f'fine-layer contexts; streaks are {metrics.share(streak, fine):.3f} of solid', t,
-            ['streaks 2.9% of solid; enrichment ctx4 (static) 3.52x, ctx6 3.30x, ctx7 2.75x, '
+            ['streaks 2.9% of solid; enrichment ctx4 (pillars) 3.52x, ctx6 3.30x, ctx7 2.75x, '
              'ctx0 2.30x, ctx3 0.24x (contexts 6 and 7 use the rebuilt complex pool)'])
     lsb = ctx & 1                              # the coarsest layer is the context's lowest bit
     vocab = Table([{'layer 3': b, 'volume': float((lsb == b).mean()),
@@ -369,12 +366,11 @@ def initial_conditions(quick=False, log=print):
 
 @experiment
 def context_plans(quick=False, log=print, rulesets=None):
-    """The context plan is the central dial: dead / static / complex counts among the
+    """The context plan is the central dial: sky / pillars / texture counts among the
     fine layer's 8 contexts.  Run over several rule draws (seeds), since the spread
     across draws can be as large as the effect of the plan.  The recorded 2 / 4 / 2
     numbers are the reference cityscape's (rule draw 3 of the original pools), measured
     on its own; every other draw comes from the current pools."""
-    pools = _pools()
     n = 48 if quick else 160
     seeds = (3,) if quick else (3, 4, 5, 6, 7)
     names = ('density', 'pillars', 'void')
@@ -386,8 +382,8 @@ def context_plans(quick=False, log=print, rulesets=None):
 
     def build(plan, seed):
         family_plan = cityscape.PLANS[plan]
-        banks = draws.get(f'plan {plan} seed {seed}', lambda: cityscape.draw_banks(family_plan, seed, pools=pools),
-                          cityscape.plan_design(family_plan).slot_families(), plan=plan, seed=seed)
+        banks = draws.get(f'plan {plan} seed {seed}', lambda: cityscape.draw_banks(family_plan, seed),
+                          cityscape.plan_design(family_plan).slot_roles(), plan=plan, seed=seed)
         return cityscape.make(banks, n, ic_seed=seed).run(n).fine
     table = search.sweep(build, {'plan': list(cityscape.PLANS)}, seeds, names, log=None)
     _report(log, 'rule draw 3 from the current pools', table.where(seed=3),
@@ -401,11 +397,10 @@ def context_plans(quick=False, log=print, rulesets=None):
 @experiment
 def plan_search(quick=False, log=print, rulesets=None):
     """Target-profile search over context plans: every split of the 8 fine contexts
-    into dead / static / complex (in that order), over several rule draws, ranked by
+    into sky / pillars / texture (in that order), over several rule draws, ranked by
     distance to the cityscape's measured profile.  The template for "find
     configurations near an output I like": the nearest single runs are candidates to
     render, the per-split means say which plans land there reliably."""
-    pools = _pools()
     n = 48 if quick else 160
     seeds = (3,) if quick else (3, 4, 5, 6)
     names = tuple(cityscape.PROFILE)
@@ -417,8 +412,8 @@ def plan_search(quick=False, log=print, rulesets=None):
     def build(split, seed):
         plan = cityscape.plan_of(split)
         banks = draws.get(f'split {"/".join(map(str, split))} seed {seed}',
-                          lambda: cityscape.draw_banks(plan, seed, pools=pools),
-                          cityscape.plan_design(plan).slot_families(), split=list(split), seed=seed)
+                          lambda: cityscape.draw_banks(plan, seed),
+                          cityscape.plan_design(plan).slot_roles(), split=list(split), seed=seed)
         return cityscape.make(banks, n, ic_seed=seed).run(n).fine
     table = search.sweep(build, {'split': splits}, seeds, names, log=None)
     profile = ', '.join(f'{k} {v}' for k, v in cityscape.PROFILE.items())
@@ -426,11 +421,11 @@ def plan_search(quick=False, log=print, rulesets=None):
             'with the original pools, draw 3 of plan 2/4/2 is the reference cityscape')
     ranked = table.aggregate('split').rank(target)
     _report(log, f'plans by mean profile over seeds {seeds}', ranked.head(12),
-            'more static -> towers; more dead -> sky; more complex -> texture and streaks')
+            'more pillars -> towers; more sky -> emptier; more texture -> streaks (recorded with the older families)')
     return {'runs': table, 'ranked': ranked, 'rulesets': _rulesets_table(draws)}
 
 
-def _ablation_ca(divs, plan, n, pools, seed=3, plan_seed=77, draws=None, key=None):
+def _ablation_ca(divs, plan, n, seed=3, plan_seed=77, draws=None, key=None):
     """A hierarchy with the layer scales `divs` for the layer-ablation experiment.
     Draw order (kept fixed so seeds stay comparable): coarse tables coarsest-first from
     rng(seed), the plan from rng(plan_seed), then the coarse states.  Layer i fires at
@@ -438,18 +433,19 @@ def _ablation_ca(divs, plan, n, pools, seed=3, plan_seed=77, draws=None, key=Non
     with the state the generator is left in, so a replay starts the coarse layers
     exactly as the draw did."""
     L = len(divs)
+    coarse = cityscape.coarse_roles(L - 1)
     rng = _rng(seed)
 
     def draw():
         banks = [None] * L
         for i in range(L - 1, 0, -1):
-            banks[i] = hierarchy.banks_from_pool(pools['slow'], 2 ** (L - 1 - i), rng)
-        banks[0] = moore_families.draw_plan(plan, _rng(plan_seed), pools)
+            banks[i] = ordered_families.draw_plan([cityscape.ROLES[coarse[i - 1]]] * 2 ** (L - 1 - i), rng)
+        banks[0] = ordered_families.draw_plan([cityscape.ROLES[r] for r in plan], _rng(plan_seed))
         return banks
     if draws is None:
         banks = draw()
     else:
-        labels = [list(plan)] + [['slow'] * 2 ** (L - 1 - i) for i in range(1, L)]
+        labels = [list(plan)] + [[coarse[i - 1]] * 2 ** (L - 1 - i) for i in range(1, L)]
         banks = draws.get(key, draw, labels, seed=seed, plan_seed=plan_seed)
         if draws.replaying:
             rng.bit_generator.state = draws.info(key)['states_rng']
@@ -465,16 +461,15 @@ def _ablation_ca(divs, plan, n, pools, seed=3, plan_seed=77, draws=None, key=Non
 def layer_ablation(quick=False, log=print, rulesets=None):
     """Remove one coarse layer and compare.  Confound: three layers
     give the fine layer 4 contexts instead of 8, so the plan changes too (here the
-    same 1:2:1 dead/static/complex ratio)."""
-    pools = _pools()
+    same 1:2:1 sky/pillars/texture ratio)."""
     n = 48 if quick else 160
     seeds = (3,) if quick else (3, 4, 5)
-    plan4 = ['dead', 'static', 'static', 'complex']
+    plan4 = ['sky', 'pillars', 'pillars', 'texture']
     variants = {'1/2/4/8': ([1, 2, 4, 8], cityscape.PLAN), 'no 4: 1/2/8': ([1, 2, 8], plan4),
                 'no 2: 1/4/8': ([1, 4, 8], plan4), 'no 8: 1/2/4': ([1, 2, 4], plan4)}
     names = ('density', 'pillars', 'streaks', 'void', 'corr_0', 'corr_time', 'parts')
     draws = DrawLog(rulesets)
-    table = search.sweep(lambda layers, seed: _ablation_ca(*variants[layers], n, pools, seed, draws=draws,
+    table = search.sweep(lambda layers, seed: _ablation_ca(*variants[layers], n, seed, draws=draws,
                                                            key=f'{layers} seed {seed}').run(n).fine,
                          {'layers': list(variants)}, seeds, names, log=None)
     agg = table.aggregate('layers')

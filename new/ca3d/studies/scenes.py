@@ -9,7 +9,7 @@ the recipe's default.  Parameters are the configurations that gave the best resu
     image = scene.render()
 
 Randomised recipes (hierarchy_random, hierarchy_moore, cityscape_twin) record the rule
-tables they drew in scene.info['banks'] and take them back with banks=..., together
+tables they used in scene.info['banks'] and take them back with banks=..., together
 with info['states_rng'] (states_rng=...) where the start states come from the same
 generator, so a render can be repeated whatever the pools hold by then; octave_mix
 records its plan in info['plan'] (plan=...).
@@ -31,7 +31,7 @@ from ..render3D.render import ColorMode, Scene, cut_if_dense, cut_octant
 from ..rulesets import (boundary_growth, deposition, double_spacetime as dst, hierarchy, lattice_gas, life,
                         lwd, octaves, triplanar as tri, wolfram)
 from . import (cityscape as city, deposition_shells as shells, double_spacetime as dst_study,
-               moore_families, octave_mixes, saved, triplanar as tri_study)
+               legacy_scenes, octave_mixes, saved, triplanar as tri_study)
 
 SCENES = {}
 
@@ -369,17 +369,16 @@ def hierarchy_sg0(seed=0, size=None):
 @scene
 def hierarchy_moore(seed=0, size=None, banks=None, states_rng=None):
     """Non-totalistic (512-bit) hierarchy: slow coarse layers, edge-of-chaos fine layer,
-    uniform random start.  Rules drawn at random from the edge and slow Moore families."""
+    uniform random start.  The rules are one draw from the old rule families
+    (legacy_scenes.py) until this is translated; `seed` picks the start."""
     n = size or 160
     rng = np.random.default_rng(seed)
     scales = hierarchy.pow2_scales(4)
-
-    def draw():
-        pools = moore_families.load_pools()
-        return [hierarchy.banks_from_pool(pools['edge' if i == 0 else 'slow'], hierarchy.n_contexts(i, 4), rng)
-                for i in range(4)]
+    if banks is None:
+        banks = legacy_scenes.banks('hierarchy_moore')
+        states_rng = legacy_scenes.get('hierarchy_moore')['build']['states_rng'] if seed == 0 else rng.bit_generator.state
     info = {}
-    banks = _tables(info, banks, draw, rng, states_rng)
+    banks = _tables(info, banks, None, rng, states_rng)
     ca = hierarchy.HierarchicalCA(hierarchy.make_layers(banks, scales),
                                   hierarchy.random_states(n, scales, 2, rng))
     return _run_scene(ca, n, cut=True, info=info)
@@ -387,8 +386,8 @@ def hierarchy_moore(seed=0, size=None, banks=None, states_rng=None):
 
 @scene
 def cityscape(seed=3, size=None):
-    """The reference cityscape (cityscape.REFERENCE_BANKS: 2 dead / 4 static / 2
-    complex contexts on the fine layer).  `seed` picks the starting state; 3 is the
+    """The reference cityscape (cityscape.REFERENCE_BANKS: 2 sky / 4 pillars / 2
+    texture contexts on the fine layer).  `seed` picks the starting state; 3 is the
     reference render."""
     n = size or 160
     return _run_scene(city.make(n=n, ic_seed=seed), n, colour='height')
@@ -425,7 +424,7 @@ def cityscape_hsv(seed=3, size=None):
 def cityscape_twin(seed=3, size=None, banks=None):
     """Five layers with an extra full-resolution context layer (scales 1, 1, 2, 4, 8): an
     exploratory, randomised study.  Its plan was not recorded: the cityscape's plan
-    twice, rules drawn at random from the Moore families."""
+    twice, rules drawn at random for each role."""
     n = size or 160
     scales = (1, 1, 2, 4, 8)
     info = {}
@@ -584,6 +583,8 @@ def build(name, seed=None, size=None):
         return SCENES[name](**kw)
     if name in saved.names():
         return from_saved(name, seed, size)
+    if name.startswith('legacy:'):                  # always as recorded: seed and size are ignored
+        return legacy_scenes.scene(name.removeprefix('legacy:'))
     return study_scene(name, seed, size)
 
 

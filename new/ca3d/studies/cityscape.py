@@ -2,21 +2,24 @@
 the profile measured for it.
 
 Four layers at scales 1, 2, 4, 8 (see hierarchy.py).  The three coarse layers give the
-fine layer 2**3 = 8 contexts.  The fine layer gives each context a rule from a family
-(`PLAN`: 2 dead, 4 static, 2 complex; see moore_families.py): where the coarse layers say
-"dead" the fine layer empties, where they say "static" it freezes into pillars, where
-they say "complex" it grows texture.  The coarse layers run slow rules, and layer 0
-starts from patchy blobs.
+fine layer 2**3 = 8 contexts.  The fine layer gives each context a rule for one role
+(`PLAN`: 2 sky, 4 pillars, 2 texture): where the coarse layers say
+"sky" the fine layer empties, where they say "pillars" it freezes into them, where
+they say "texture" it stays sparse and moving.  The coarse layers run compact rules that
+barely change, so they lay out territories (and the coarsest one, districts).  Layer 0 starts
+from patchy blobs.  ROLES says which part of which rule family (ordered_families.py) each
+role draws from.
 
 Two things are called "the cityscape", and they are kept apart:
 
 * The reference cityscape: one particular set of rule tables, REFERENCE_BANKS,
   written out below.  `make()` builds it.  It is what the gallery shows, what PROFILE
   was measured on, and what the tests and the replayed experiments pin.
-* The cityscape *design*: its plan of families, DESIGN (a hierarchy_designs.Design).
+* The cityscape *design*: its plan of roles, DESIGN (a hierarchy_designs.Design).
   `draw_banks(plan, seed)` draws a fresh rule set in that style from the family pools.
   Draws depend on how the pools were built, so a seeded draw is reproducible only for
-  one build of the pools.  (The reference is draw 3 of the original pools.)
+  one build of the pools.  (The reference is draw 3 of the original pools; legacy_scenes.py
+  has more draws from the older families.)
 
 Both follow hierarchy_designs.py's 'cityscape' convention for turning seeds into
 tables and starting states, the order the reference was drawn in.
@@ -32,39 +35,58 @@ from ..analysis.search import Band
 from ..rulesets import hierarchy, initial
 from . import hierarchy_designs
 
-PLAN = ['dead', 'dead', 'static', 'static', 'static', 'static', 'complex', 'complex']
+# {role: (family, limits)}, chosen to cover what the older families these roles came from (dead,
+# static, complex and slow) measure in the new parameters.  Three limits decide how close a city
+# comes to the reference: sky must clear what its neighbours feed it (low 'friendly'); pillars must come
+# back where sky has cleared them ('regrowth'); and the coarse layers must be sparse below a dense
+# coarsest one, as the reference's are, or the towers merge into one slab.
+ROLES = {
+    'sky': ('level', {'density': (0, 0.02), 'friendly': (0, 0.1)}),
+    'pillars': ('loop', {'blinking': (0, 0.02), 'density': (0.25, 0.75), 'compactness': (-0.2, 0.1),
+                         'regrowth': (0.25, 0.75)}),
+    'texture': ('level', {'density': (0.03, 0.22), 'settling': (0.85, 0.999)}),
+    'territory': ('loop', {'blinking': (0.001, 0.1), 'density': (0.12, 0.25), 'compactness': (0.15, 1)}),
+    'district': ('loop', {'blinking': (0.001, 0.1), 'density': (0.7, 0.9), 'compactness': (0.15, 1)}),
+}
 
-# Plans named by their dead / static / complex counts.  Each lists the families in
-# that order (all dead contexts first, then static, then complex).
+def coarse_roles(n):
+    """The roles of `n` coarse layers, finest first."""
+    return ('territory',) * (n - 1) + ('district',)
+
+
+PLAN = ['sky', 'sky', 'pillars', 'pillars', 'pillars', 'pillars', 'texture', 'texture']
+
+# Plans named by their sky / pillars / texture counts.  Each lists the roles in
+# that order (all sky contexts first, then pillars, then texture).
 PLANS = {
     '2/4/2': PLAN,
-    '4/2/2': ['dead'] * 4 + ['static'] * 2 + ['complex'] * 2,
-    '3/2/3': ['dead'] * 3 + ['static'] * 2 + ['complex'] * 3,
+    '4/2/2': ['sky'] * 4 + ['pillars'] * 2 + ['texture'] * 2,
+    '3/2/3': ['sky'] * 3 + ['pillars'] * 2 + ['texture'] * 3,
 }
 
 # The reference cityscape's rule banks, layer by layer, each written as
 # [family, rule] (see life.format_bank): a B/S rule, then the entries of its 512-entry
 # expansion that are flipped.  Contexts count up in binary with the nearest parent as
 # the most significant bit, so layer 0's banks are L0.000 ... L0.111.  Each fine bank
-# is a B/S rule from its family's search with 4 entries flipped; the coarse layers run
-# the original slow B/S rules unperturbed.
+# is a B/S rule with 4 entries flipped; the coarse layers run plain B/S rules.
 REFERENCE_BANKS = [
-    [['dead', 'B678/S3468 ^109,326,353,432'],
-     ['dead', 'B58/S4568 ^16,234,343,466'],
-     ['static', 'B038/S0123458 ^259,361,382,500'],
-     ['static', 'B24/S1234568 ^14,140,214,495'],
-     ['static', 'B07/S01238 ^39,363,365,492'],
-     ['static', 'B0128/S01234568 ^141,187,287,417'],
-     ['complex', 'B046/S013 ^47,114,324,420'],
-     ['complex', 'B04678/S015 ^30,44,74,431']],
-    [['slow', 'B356/S5678'], ['slow', 'B356/S5678'], ['slow', 'B5/S234678'], ['slow', 'B5/S234678']],
-    [['slow', 'B578/S1235678'], ['slow', 'B5/S234678']],
-    [['slow', 'B037/S245678']],
+    [['sky', 'B678/S3468 ^109,326,353,432'],
+     ['sky', 'B58/S4568 ^16,234,343,466'],
+     ['pillars', 'B038/S0123458 ^259,361,382,500'],
+     ['pillars', 'B24/S1234568 ^14,140,214,495'],
+     ['pillars', 'B07/S01238 ^39,363,365,492'],
+     ['pillars', 'B0128/S01234568 ^141,187,287,417'],
+     ['texture', 'B046/S013 ^47,114,324,420'],
+     ['texture', 'B04678/S015 ^30,44,74,431']],
+    [['territory', 'B356/S5678'], ['territory', 'B356/S5678'], ['territory', 'B5/S234678'], ['territory', 'B5/S234678']],
+    [['territory', 'B578/S1235678'], ['territory', 'B5/S234678']],
+    [['district', 'B037/S245678']],
 ]
 SCALES = (1, 2, 4, 8)
 
-# The cityscape's design: PLAN for the fine layer, the slow family for the coarse ones.
-DESIGN = hierarchy_designs.Design(SCALES, tuple(PLAN), ('slow',) * (len(SCALES) - 1), convention='cityscape')
+# The cityscape's design: PLAN for the fine layer, coarse_roles for the others.
+DESIGN = hierarchy_designs.Design(SCALES, tuple(PLAN), coarse_roles(len(SCALES) - 1), roles=ROLES,
+                                  convention='cityscape')
 
 # Rule draws of DESIGN that were judged by eye from their renders
 # (scripts/search_hierarchies.py --city-draws, pools c8f8aaaf17a8).  Kept as tables,
@@ -73,34 +95,34 @@ DESIGN = hierarchy_designs.Design(SCALES, tuple(PLAN), ('slow',) * (len(SCALES) 
 # was judged.  `judged_banks(name)` gives the tables.
 JUDGED_DRAWS = {
     'draw 5': {'judged': 'similar to the original', 'ic_seed': 5, 'banks': [
-        [['dead', 'B348/S12 ^97,191,399,430'], ['dead', 'B4/S ^124,247,385,454'],
-         ['static', 'B18/S12346 ^40,101,439,475'], ['static', 'B8/S01237 ^26,294,365,420'],
-         ['static', 'B04/S012345678 ^176,262,361,378'], ['static', 'B8/S12357 ^79,303,404,507'],
-         ['complex', 'B04578/S0148 ^45,182,397,480'], ['complex', 'B35/S1368 ^55,57,143,430']],
-        [['slow', 'B0167/S2345678 ^98,205,214,393'], ['slow', 'B5/S13457'], ['slow', 'B478/S45678'],
-         ['slow', 'B4/S0234 ^230,333,395,477']],
-        [['slow', 'B4567/S014678 ^81,176,436,477'], ['slow', 'B568/S3456 ^113,154,414,466']],
-        [['slow', 'B4567/S014678']],
+        [['sky', 'B348/S12 ^97,191,399,430'], ['sky', 'B4/S ^124,247,385,454'],
+         ['pillars', 'B18/S12346 ^40,101,439,475'], ['pillars', 'B8/S01237 ^26,294,365,420'],
+         ['pillars', 'B04/S012345678 ^176,262,361,378'], ['pillars', 'B8/S12357 ^79,303,404,507'],
+         ['texture', 'B04578/S0148 ^45,182,397,480'], ['texture', 'B35/S1368 ^55,57,143,430']],
+        [['territory', 'B0167/S2345678 ^98,205,214,393'], ['territory', 'B5/S13457'], ['territory', 'B478/S45678'],
+         ['territory', 'B4/S0234 ^230,333,395,477']],
+        [['territory', 'B4567/S014678 ^81,176,436,477'], ['territory', 'B568/S3456 ^113,154,414,466']],
+        [['district', 'B4567/S014678']],
     ]},
     'draw 3': {'judged': 'boring pipes', 'ic_seed': 3, 'banks': [
-        [['dead', 'B478/S35 ^48,179,294,411'], ['dead', 'B78/S68 ^7,202,313,318'],
-         ['static', 'B13/S1234578 ^69,141,319,375'], ['static', 'B78/S1236 ^282,302,327,351'],
-         ['static', 'B4/S013456 ^15,260,323,368'], ['static', 'B68/S01258 ^2,75,352,495'],
-         ['complex', 'B0457/S0147 ^121,221,317,360'], ['complex', 'B0458/S01478 ^315,321,342,440']],
-        [['slow', 'B567/S13456'], ['slow', 'B58/S024567'], ['slow', 'B378/S1245678'],
-         ['slow', 'B567/S03456 ^85,190,439,509']],
-        [['slow', 'B458/S125678 ^101,218,360,482'], ['slow', 'B56/S4567 ^114,158,321,498']],
-        [['slow', 'B05678/S01235678']],
+        [['sky', 'B478/S35 ^48,179,294,411'], ['sky', 'B78/S68 ^7,202,313,318'],
+         ['pillars', 'B13/S1234578 ^69,141,319,375'], ['pillars', 'B78/S1236 ^282,302,327,351'],
+         ['pillars', 'B4/S013456 ^15,260,323,368'], ['pillars', 'B68/S01258 ^2,75,352,495'],
+         ['texture', 'B0457/S0147 ^121,221,317,360'], ['texture', 'B0458/S01478 ^315,321,342,440']],
+        [['territory', 'B567/S13456'], ['territory', 'B58/S024567'], ['territory', 'B378/S1245678'],
+         ['territory', 'B567/S03456 ^85,190,439,509']],
+        [['territory', 'B458/S125678 ^101,218,360,482'], ['territory', 'B56/S4567 ^114,158,321,498']],
+        [['district', 'B05678/S01235678']],
     ]},
     'draw 15': {'judged': 'most different, dull', 'ic_seed': 15, 'banks': [
-        [['dead', 'B7/S27 ^151,251,257,261'], ['dead', 'B35678/S68 ^130,144,276,377'],
-         ['static', 'B78/S01258 ^15,114,190,210'], ['static', 'B/S23467 ^74,285,355,381'],
-         ['static', 'B02/S012345678 ^141,454,473,503'], ['static', 'B07/S012457 ^261,311,335,445'],
-         ['complex', 'B05678/S02468 ^58,200,231,485'], ['complex', 'B06/S035 ^100,253,322,467']],
-        [['slow', 'B678/S03456 ^77,382,491,505'], ['slow', 'B4567/S014678 ^81,176,436,477'],
-         ['slow', 'B12378/S1345678 ^146,163,278,291'], ['slow', 'B58/S234678']],
-        [['slow', 'B0167/S2345678 ^98,205,214,393'], ['slow', 'B478/S235678 ^31,178,303,431']],
-        [['slow', 'B5/S23467 ^112,127,137,377']],
+        [['sky', 'B7/S27 ^151,251,257,261'], ['sky', 'B35678/S68 ^130,144,276,377'],
+         ['pillars', 'B78/S01258 ^15,114,190,210'], ['pillars', 'B/S23467 ^74,285,355,381'],
+         ['pillars', 'B02/S012345678 ^141,454,473,503'], ['pillars', 'B07/S012457 ^261,311,335,445'],
+         ['texture', 'B05678/S02468 ^58,200,231,485'], ['texture', 'B06/S035 ^100,253,322,467']],
+        [['territory', 'B678/S03456 ^77,382,491,505'], ['territory', 'B4567/S014678 ^81,176,436,477'],
+         ['territory', 'B12378/S1345678 ^146,163,278,291'], ['territory', 'B58/S234678']],
+        [['territory', 'B0167/S2345678 ^98,205,214,393'], ['territory', 'B478/S235678 ^31,178,303,431']],
+        [['district', 'B5/S23467 ^112,127,137,377']],
     ]},
 }
 
@@ -112,9 +134,8 @@ PROFILE = {'density': 0.196, 'pillars': 0.46, 'void': 0.802, 'streaks': 0.029}
 
 
 def plan_of(counts):
-    """(dead, static, complex) counts -> a plan with the families in that order."""
-    d, s, c = counts
-    return ['dead'] * d + ['static'] * s + ['complex'] * c
+    """(sky, pillars, texture) counts -> a plan with the roles in that order."""
+    return [role for role, count in zip(('sky', 'pillars', 'texture'), counts) for _ in range(count)]
 
 
 def reference_banks():
@@ -132,28 +153,19 @@ def judged_banks(name):
     return hierarchy.parse_banks(JUDGED_DRAWS[name]['banks'])
 
 
-def plan_design(plan=PLAN, scales=SCALES):
-    """The design with the fine layer's contexts drawn from the families in `plan` and
-    the coarse layers from the slow family.  A plan entry may limit its draws by the
-    family's sliders, e.g. ('dead', {'activity': (0, 0.8)}) (see families.draw_plan);
-    limits apply to every draw of their family, so entries of one family must agree."""
-    names, limits = [], {}
-    for entry in plan:
-        family, lim = (entry, {}) if isinstance(entry, str) else entry
-        if limits.setdefault(family, dict(lim)) != dict(lim):
-            raise ValueError(f'plan entries of {family} have different limits')
-        names.append(family)
-    flat = tuple((f, t, float(lo), float(hi)) for f, lim in limits.items() for t, (lo, hi) in lim.items())
-    return hierarchy_designs.Design(tuple(scales), tuple(names), ('slow',) * (len(scales) - 1), limits=flat,
-                         convention='cityscape')
+def plan_design(plan=PLAN, scales=SCALES, roles=ROLES):
+    """The design with the fine layer's contexts drawn from the roles (or whole families) in
+    `plan`, and coarse_roles for the others."""
+    return hierarchy_designs.Design(tuple(scales), tuple(plan), coarse_roles(len(scales) - 1), roles=roles,
+                                    convention='cityscape')
 
 
-def draw_banks(plan=PLAN, seed=None, scales=SCALES, pools=None, traits=None):
+def draw_banks(plan=PLAN, seed=None, scales=SCALES, roles=ROLES, pools=None, parameters=None):
     """A random rule set in the cityscape's style: rule draw `seed` (an int or a numpy
-    Generator) of plan_design(plan, scales).  The draws are made in the order the
+    Generator) of plan_design(plan, scales, roles).  The draws are made in the order the
     reference was drawn in (hierarchy_designs.py's 'cityscape' convention), so existing seeds keep
     selecting the same rules for as long as the pools are unchanged."""
-    return plan_design(plan, scales).draw_banks(seed, pools, traits)
+    return plan_design(plan, scales, roles).draw_banks(seed, pools, parameters)
 
 
 def make(banks=None, n=160, scales=SCALES, rotation=None, ic_seed=3, start=initial.blobs,

@@ -187,69 +187,69 @@
       "banks": [
         [
           [
-            "dead",
+            "sky",
             "B678/S3468 ^109,326,353,432"
           ],
           [
-            "dead",
+            "sky",
             "B58/S4568 ^16,234,343,466"
           ],
           [
-            "static",
+            "pillars",
             "B038/S0123458 ^259,361,382,500"
           ],
           [
-            "static",
+            "pillars",
             "B24/S1234568 ^14,140,214,495"
           ],
           [
-            "static",
+            "pillars",
             "B07/S01238 ^39,363,365,492"
           ],
           [
-            "static",
+            "pillars",
             "B0128/S01234568 ^141,187,287,417"
           ],
           [
-            "complex",
+            "texture",
             "B046/S013 ^47,114,324,420"
           ],
           [
-            "complex",
+            "texture",
             "B04678/S015 ^30,44,74,431"
           ]
         ],
         [
           [
-            "slow",
+            "territory",
             "B356/S5678"
           ],
           [
-            "slow",
+            "territory",
             "B356/S5678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ]
         ],
         [
           [
-            "slow",
+            "territory",
             "B578/S1235678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ]
         ],
         [
           [
-            "slow",
+            "district",
             "B037/S245678"
           ]
         ]
@@ -262,7 +262,7 @@
       "streaks": 0.0251
     },
     "found_by": "analysis/experiments.py plan_search; rule draw 3 of its plan from the original family pools",
-    "notes": "The reference cityscape (2 dead / 4 static / 2 complex contexts): the same rule tables as cityscape.REFERENCE_BANKS."
+    "notes": "The reference cityscape (2 sky / 4 pillars / 2 texture contexts): the same rule tables as cityscape.REFERENCE_BANKS."
   },
   {
     "name": "cityscape_2_5_1",
@@ -281,69 +281,69 @@
       "banks": [
         [
           [
-            "dead",
+            "sky",
             "B678/S3468 ^109,326,353,432"
           ],
           [
-            "dead",
+            "sky",
             "B58/S4568 ^16,234,343,466"
           ],
           [
-            "static",
+            "pillars",
             "B038/S0123458 ^259,361,382,500"
           ],
           [
-            "static",
+            "pillars",
             "B24/S1234568 ^14,140,214,495"
           ],
           [
-            "static",
+            "pillars",
             "B07/S01238 ^39,363,365,492"
           ],
           [
-            "static",
+            "pillars",
             "B0128/S01234568 ^141,187,287,417"
           ],
           [
-            "static",
+            "pillars",
             "B2/S2345678 ^102,187,284,443"
           ],
           [
-            "complex",
+            "texture",
             "B04678/S015 ^30,44,74,431"
           ]
         ],
         [
           [
-            "slow",
+            "territory",
             "B356/S5678"
           ],
           [
-            "slow",
+            "territory",
             "B356/S5678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ]
         ],
         [
           [
-            "slow",
+            "territory",
             "B578/S1235678"
           ],
           [
-            "slow",
+            "territory",
             "B5/S234678"
           ]
         ],
         [
           [
-            "slow",
+            "district",
             "B037/S245678"
           ]
         ]
@@ -356,6 +356,6 @@
       "streaks": 0.0303
     },
     "found_by": "analysis/experiments.py plan_search (distance 0.034 to the recorded profile); rule draw 3 of its plan from the original family pools",
-    "notes": "The reference cityscape with context L0.110 static instead of complex: the nearest run to the recorded cityscape profile.  Every other bank is the reference's."
+    "notes": "The reference cityscape with context L0.110 pillars instead of texture: the nearest run to the recorded cityscape profile.  Every other bank is the reference's."
   }
 ]

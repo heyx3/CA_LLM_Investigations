@@ -138,14 +138,11 @@ class Ruleset:
     references: Callable = lambda: ()
 
 
-SWEEP_FAMILIES = ('dead', 'static', 'complex', 'edge', 'erode', 'grow', 'slow', 'frozen', 'glide', 'drift')
-
-
 def _draw_moore(rng):
-    from . import moore_families
-    pools = moore_families.load_pools()
+    from . import ordered_families
+    pools = ordered_families.load_pools()
     while True:
-        family = str(rng.choice(SWEEP_FAMILIES))
+        family = str(rng.choice(ordered_families.FAMILIES))
         table = pools[family][rng.integers(len(pools[family]))]
         if table[0] == 0:                       # an empty block stays empty
             return {'family': family, 'rule': life.format_bank(table)}

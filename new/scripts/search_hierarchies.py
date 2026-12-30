@@ -1,6 +1,11 @@
 """Search for new hierarchical CAs: sample *designs*, keep the robust ones, render a
 diverse handful for a person to judge.
 
+Not translated yet: the design sampler (FINE_FAMILIES, COARSE_FAMILIES, DEAD_ROLES) still names
+the ten old rule families, so sampling designs does not run until it is rewritten for
+studies/ordered_families.py.  --city-draws does, and so do --show, --keep and RUN:ID:DRAWS
+picks, which rebuild recorded tables.
+
 What earlier work taught, and how this script uses it:
 
 * The cityscape's fine layer does not run one clever rule.  Each of its 8 contexts
@@ -18,12 +23,11 @@ What earlier work taught, and how this script uses it:
   (material decays slowly: tapering), `grow` (fills from a sparse start: mesas) and
   `drift` (patterns translate: slanted struts); for the coarse layers, `frozen`
   (territories that stop changing) and `glide` (compact territories that move:
-  leaning blocks) beside the cityscape's `slow`.  All are in studies/moore_families.py.
-* Banks of one family still differ (studies/moore_families.py: traits and sliders).  Dead
+  leaning blocks) beside the cityscape's `slow`.
+* Banks of one family still differ.  Dead
   banks above activity 0.8 do not clear the material neighbouring contexts hand them:
   they sustain a churning mass that fills the gaps with fine noise.  Most sampled
-  designs limit their dead draws to activity 0.8 or less (DEAD_LIMIT, shown in the
-  label as 'D act0-0.8'); the rest keep the full pool, since the same banks can make
+  designs limit their dead draws to activity 0.8 or less (DEAD_ROLES); the rest keep the full pool, since the same banks can make
   thick, organic cliffs.
 * Chain wiring severs the coarse layers (wiring_influence) and aligned schedules
   band the volume (schedule_stagger): every design uses all-parents wiring and
@@ -51,7 +55,7 @@ Procedure:
     python scripts/search_hierarchies.py --around h0123 --from run1   # variants of a liked design
     python scripts/search_hierarchies.py --show h0123 h0456 --from run1 --seeds 1 2 3
     python scripts/search_hierarchies.py --city-draws 60 --top 15   # the cityscape's design
-    python scripts/search_hierarchies.py --city-draws 60 --limit dead:activity:0:0.8 --tag calm
+    python scripts/search_hierarchies.py --city-draws 60 --limit pillars:compactness:0.3:1 --tag thick
 
 Once some renders are liked, `--instances` works on those exact CAs (a design at one
 rule draw: its tables and starting state) instead of on designs:
@@ -73,7 +77,7 @@ variants is rendered.  Kept instances go to instances.json and can be liked in t
 ('RUN:NAME').
 
 Design labels read `scales | fine plan | coarse families | options`, one letter per
-family (design.FAMILY_CODES).  The cityscape's design is `1.2.4.8 DDSSSSCC www`.
+role (hierarchy_designs.FAMILY_CODES).  The cityscape's design is `1.2.4.8 SSPPPPTT ttd`.
 
 Output (out/hier_search/<tag>/): summary.txt, designs.json (every confirmed design
 with its measures, cluster and the tables of each of its rule draws), runs.csv (one row
@@ -104,7 +108,7 @@ from ca3d.analysis.search import Band                                  # noqa: E
 from ca3d.render3D.render import Scene, cut_if_dense                  # noqa: E402
 from ca3d.render3D.sheets import contact_sheet                         # noqa: E402
 from ca3d.rulesets import hierarchy                                    # noqa: E402
-from ca3d.studies import cityscape as city, moore_families, saved      # noqa: E402
+from ca3d.studies import cityscape as city, ordered_families, saved      # noqa: E402
 from ca3d.studies.cityscape import BANDS, LOOSE_BANDS, N, failed_bands, measure_record, measure_run  # noqa: E402
 from ca3d.studies.hierarchy_designs import Design, slot_name           # noqa: E402
 from ca3d.studies.hierarchy_designs import Instance as DrawnInstance   # noqa: E402
@@ -143,8 +147,7 @@ def load_design_run(tag, pools):
 
 def recorded_draws(design, seeds, pools):
     """{seed: the rule draw's instance as JSON} for designs.json."""
-    traits = traits_of(pools) if design.limits else None
-    return {str(s): DrawnInstance.draw(design, s, pools, traits).to_json() for s in seeds}
+    return {str(s): DrawnInstance.draw(design, s, pools).to_json() for s in seeds}
 
 
 def run_instance(data, ident, seed, pools, **extra):
@@ -155,7 +158,7 @@ def run_instance(data, ident, seed, pools, **extra):
         inst = Instance.from_json(entry['draws'][str(seed)])
         return replace(inst, **extra) if extra else inst
     design = Design.from_json(entry['design'])
-    return Instance.draw(design, seed, pools, traits_of(pools) if design.limits else None, **extra)
+    return Instance.draw(design, seed, pools, **extra)
 
 
 # ---------------------------------------------------------------- designs
@@ -167,22 +170,11 @@ COARSE_STARTS = {'coin': 12, 'blobs': 3, 'rings': 2, 'gradient': 1, 'quadrants':
                  'half_plane': 1}
 COARSE_WEIGHTS = {'slow': 6, 'frozen': 2, 'glide': 2}
 SLOWDOWNS = {1: 7, 2: 3}
-# Slider limits (moore_families.TRAITS) a design may put on a family's draws: (family, trait,
-# lo, hi).  Dead banks above activity 0.8 sustain a churning mass that fills the gaps
+# Limits a design may put on its dead slots.  Dead banks above activity 0.8 sustain a churning mass that fills the gaps
 # with fine noise; most designs exclude them, some keep them (their thick, organic
 # cliffs can be worth having on purpose).
-DEAD_LIMIT = ('dead', 'activity', 0.0, 0.8)
+DEAD_ROLES = {'dead': ('dead', {'activity': (0.0, 0.8)})}
 LIMITED_SHARE = 0.8             # share of sampled designs (with a dead slot) that use it
-
-_TRAITS = {}
-
-
-def traits_of(pools):
-    """moore_families.load_traits, loaded once per process."""
-    if not _TRAITS:
-        _TRAITS.update(moore_families.load_traits(pools))
-    return _TRAITS
-
 
 def pick(rng, weighted):
     """A key of {value: weight}, drawn in proportion to the weights."""
@@ -203,9 +195,9 @@ def random_design(rng):
         if any(f in plan for f in VOID_MAKERS) and any(f in plan for f in STRUCTURE_MAKERS):
             break
     coarse = tuple(pick(rng, COARSE_WEIGHTS) for _ in scales[1:])
-    limits = (DEAD_LIMIT,) if 'dead' in plan and rng.random() < LIMITED_SHARE else ()
+    roles = DEAD_ROLES if 'dead' in plan and rng.random() < LIMITED_SHARE else {}
     return Design(scales, plan, coarse, pick(rng, SLOWDOWNS), pick(rng, ROTATIONS),
-                  pick(rng, COARSE_STARTS), limits)
+                  pick(rng, COARSE_STARTS), roles)
 
 
 def mutate(design, rng):
@@ -229,14 +221,14 @@ def mutate(design, rng):
     if what == 'rotation':
         return replace(design, rotation=str(rng.choice([r for r in ROTATIONS if r != design.rotation])))
     if what == 'limits':
-        return replace(design, limits=() if design.limits else (DEAD_LIMIT,))
+        return replace(design, roles={} if design.roles else DEAD_ROLES)
     return replace(design, coarse_start=str(rng.choice([s for s in COARSE_STARTS if s != design.coarse_start])))
 
 
 # The cityscape's design as the design runs draw it (hierarchy_designs.py's 'design' convention):
 # the control every design run includes.  city.DESIGN is the same design under the
 # 'cityscape' convention, by which the reference was drawn and --city-draws draws.
-CITYSCAPE_DESIGN = Design(city.SCALES, tuple(city.PLAN), ('slow',) * (len(city.SCALES) - 1))
+CITYSCAPE_DESIGN = replace(city.DESIGN, convention='design')
 
 
 # ---------------------------------------------------------------- measures
@@ -258,20 +250,20 @@ _POOLS = {}
 
 
 def init_worker():
-    _POOLS.update(moore_families.load_pools())
+    _POOLS.update(ordered_families.load_pools())
 
 
 def city_design(limits=None):
-    """city.DESIGN (the cityscape convention, as the reference was drawn), with slider
-    limits {family: {trait: (lo, hi)}} on its draws where given."""
-    flat = tuple((f, t, lo, hi) for f, traits in (limits or {}).items() for t, (lo, hi) in traits.items())
-    return replace(city.DESIGN, limits=flat)
+    """city.DESIGN (the cityscape convention, as the reference was drawn), with
+    limits {role: {parameter: (lo, hi)}} in place of or beside its roles' own where given."""
+    roles = {r: (family, {**own, **(limits or {}).get(r, {})}) for r, (family, own) in city.ROLES.items()}
+    return replace(city.DESIGN, roles=roles)
 
 
 def build(design, seed, pools=None):
     """Rule draw `seed` of `design` as a HierarchicalCA on the N x N lattice."""
     pools = _POOLS if pools is None else pools
-    return design.build(seed, N, pools, traits_of(pools) if design.limits else None)
+    return design.build(seed, N, pools)
 
 
 def run_job(job):
@@ -436,21 +428,21 @@ class Instance(DrawnInstance):
         slots = [(i, c) for i, b in enumerate(self.banks) for c in range(len(b))]
         layer, ctx = slots[rng.integers(len(slots))]
         slot = slot_name(layer, ctx, len(self.banks[layer]))
-        family = self.design.family(layer, ctx)
+        role = self.design.role(layer, ctx)
+        family, limits = self.design.source(role)
         banks = [b.copy() for b in self.banks]
         if what == 'redraw':
             pool = pools[family]
-            limits = self.design.limits_for(family)
-            members = moore_families.allowed(family, limits, traits_of(pools)) if limits else np.arange(len(pool))
+            members = ordered_families.allowed(family, limits)
             for _ in range(20):
                 k = int(members[rng.integers(len(members))])
                 if not np.array_equal(pool[k], banks[layer][ctx]):
                     break
             banks[layer][ctx] = pool[k]
-            return self.child(name, f'redraw {slot} {family} #{k}', banks=banks)
+            return self.child(name, f'redraw {slot} {role} #{k}', banks=banks)
         k = int(rng.choice([1, 2, 4, 8]))
         banks[layer][ctx] = flip_bits(banks[layer][ctx], k, rng)
-        return self.child(name, f'flip {k} in {slot} {family}', banks=banks)
+        return self.child(name, f'flip {k} in {slot} {role}', banks=banks)
 
 
 def combinations(picks, pools, rng, glide_draws=2):
@@ -779,11 +771,10 @@ def city_draws(args, pools):
     text = '\n'.join(lines)
     print(text)
     (out / 'summary.txt').write_text(text + '\n', encoding='utf-8')
-    traits = traits_of(pools) if design.limits else None
     (out / 'draws.json').write_text(json.dumps({
         'pools': pools_fingerprint(pools),
         'draws': [{'draw': s, 'measures': row,
-                   'banks': hierarchy.format_banks(design.draw_banks(s, pools, traits), design.slot_families())}
+                   'banks': hierarchy.format_banks(design.draw_banks(s, pools), design.slot_roles())}
                   for s, row in zip(seeds, rows)]}, indent=1))
     if args.no_render:
         return
@@ -824,16 +815,15 @@ def main():
     p.add_argument('--combo-top', type=int, default=16, help='combinations shown')
     p.add_argument('--city-draws', type=int, metavar='N',
                    help="the cityscape's design at rule draws 1..N (renders the first --top)")
-    p.add_argument('--limit', action='append', metavar='FAMILY:TRAIT:LO:HI',
-                   help='--city-draws: draw FAMILY only within slider limits, e.g. dead:activity:0:0.8')
-    p.add_argument('--rebuild-pools', action='store_true')
+    p.add_argument('--limit', action='append', metavar='ROLE:PARAMETER:LO:HI',
+                   help='--city-draws: draw ROLE only within limits, e.g. pillars:compactness:0.3:1')
     p.add_argument('--no-render', action='store_true')
     p.add_argument('--jobs', type=int, default=min(20, os.cpu_count() or 1))
     args = p.parse_args()
     if (args.around or args.show) and not args.source:
         p.error('--around and --show need --from')
 
-    pools = moore_families.load_pools(rebuild=args.rebuild_pools)
+    pools = ordered_families.load_pools()
     if args.show:
         return show(args, pools)
     if args.city_draws:

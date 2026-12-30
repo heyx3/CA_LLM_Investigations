@@ -3,14 +3,15 @@ result as a database and as C++ source.
 
     python scripts/search_rules.py search --hours 8      # stop early with Ctrl+C; run again to continue
     python scripts/search_rules.py prune --mb 10         # -> database.npz and cpp/, in the same folder
-    python scripts/search_rules.py report                # coverage maps and sample renders
+    python scripts/search_rules.py report                # renders sweeping each family's parameters
+    python scripts/search_rules.py pools --count 6000    # the rules scenes draw from -> data/rule_pools.npz
 
 Everything goes in out/rule_search/ (--folder).  `search` only ever adds to it.  `prune`
-starts over from everything found so far, at any size, but rules it has judged before are
+and `pools` start over from everything found so far, at any size, but rules judged before are
 not run again; --mb is the size of the C++ .inl file, in millions of bytes.  What is
 searched for and what is kept are explained in ca3d/studies/rule_search.py and
 rule_database.py; every judgement call is a field of rule_search.Settings or
-rule_database.Choices, and can be changed here: --set unknown_weight=3 noise_share=0.
+rule_database.Choices, and can be changed here: --set oversample=2 noise_weight=0.
 
 Each command also adds its timings and counts to timing.txt in the folder.
 """
@@ -33,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import export_rules_cpp                                     # noqa: E402
-from ca3d.studies import rule_database, rule_search         # noqa: E402
+from ca3d.studies import ordered_families as of, rule_database, rule_search      # noqa: E402
 
 
 def changed(defaults, pairs):
@@ -53,8 +54,8 @@ def rules_for(megabytes):
     of this size."""
     def count(packed):
         some = np.unpackbits(packed[::max(1, len(packed) // 5000)], axis=1, count=512)
-        lines, _ = export_rules_cpp.data_lines(some, np.full((len(some), 3), 0.5))
-        per_rule = np.mean([len(line) + 1 for line in lines]) + len('0xffffff,') + 1 / 16
+        lines, _ = export_rules_cpp.data_lines(some, np.zeros(len(some)))
+        per_rule = np.mean([len(line) + 1 for line in lines]) + len('0xffffffff,') + 1 / 16
         return int((megabytes * 1e6 - 500) / per_rule)
     return count
 
@@ -89,17 +90,25 @@ def prune(args, log):
     began = time.time()
     path = args.folder / 'database.npz'
     rule_database.save(path, database, choices)
-    size = export_rules_cpp.write(args.folder / 'cpp', *rule_database.load(path))
+    size = export_rules_cpp.write(args.folder / 'cpp', *of.read_database(path))
     log(f'  [{time.time() - began:7.1f} s] writing: .inl {size / 1e6:.2f} MB')
     print(f'wrote {path} and {args.folder / "cpp"}')
 
 
+def pools(args, log):
+    choices = changed(rule_database.Choices(), args.set)
+    database = rule_database.prune(args.folder, args.count, choices, args.jobs, args.seed, log)
+    rule_database.save(of.POOLS, database, choices)
+    print(f'wrote {of.POOLS}')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('what', choices=('search', 'prune', 'report'))
+    p.add_argument('what', choices=('search', 'prune', 'report', 'pools'))
     p.add_argument('--folder', type=Path, default=ROOT / 'out' / 'rule_search')
     p.add_argument('--hours', type=float, default=8, help='how long to search (default 8)')
     p.add_argument('--mb', type=float, default=10, help='size of the .inl to aim for (default 10)')
+    p.add_argument('--count', type=int, default=6000, help='pools: how many rules (default 6000)')
     p.add_argument('--jobs', type=int, help='processes (default: hardware threads minus two)')
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--set', nargs='+', metavar='NAME=VALUE', help='change a judgement call')
@@ -109,15 +118,15 @@ def main():
     if args.what == 'search':
         rule_search.search(args.folder, args.hours * 3600, args.seed, args.jobs,
                            settings=changed(rule_search.Settings(), args.set), log=log)
-    elif args.what == 'prune':
+    elif args.what in ('prune', 'pools'):
         try:
-            prune(args, log)
+            (prune if args.what == 'prune' else pools)(args, log)
         except KeyboardInterrupt:
             log(f'stopped after {(time.time() - began) / 60:.1f} min')
-            sys.exit('stopped; the rules judged so far are kept, and prune will continue from there')
+            sys.exit('stopped; the rules judged so far are kept, and running it again continues from there')
     else:
         import rule_search_report
-        rule_search_report.write(args.folder, log)
+        rule_search_report.write(args.folder, args.jobs)
     log(f'{args.what} took {(time.time() - began) / 60:.1f} min\n')
     print(f'timings and counts: {args.folder / "timing.txt"}')
 

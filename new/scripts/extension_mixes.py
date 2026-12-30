@@ -182,7 +182,7 @@ def ladder_rows(kind, n, seed):
                 for name, b in banks]
     if kind == 'moore':
         rows = []
-        for family in study.SWEEP_FAMILIES:
+        for family in study.FAMILIES:
             rule = study.family_table(rng, family)
             rows.append((f'{family} {rule[:30]}', [(f'p {p:g}', study.moore_shell(rule, empty, p)) for p in LADDER_HP]))
         return rows

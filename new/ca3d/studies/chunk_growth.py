@@ -28,7 +28,6 @@ from ..rulesets.boundaries import Constant
 
 KINDS = ('totalistic', 'deposition', 'moore')
 STARTS = ('soup', 'seeded', 'near')
-FAMILIES = ('dead', 'static', 'complex', 'edge', 'erode', 'grow', 'slow', 'frozen', 'glide', 'drift')
 DEPOSITION_KEYS = ('radius', 'n_states', 'birth', 'freeze', 'block', 'freeze_radius', 'block_radius')
 
 
@@ -51,14 +50,11 @@ def _deposition_rule(rng):
 
 
 def _moore_rule(rng):
-    from . import moore_families
-    family = str(rng.choice(FAMILIES))
-    pool = moore_families.load_pools()[family]
-    table = pool[rng.integers(len(pool))]
-    while table[0]:
-        family = str(rng.choice(FAMILIES))
-        pool = moore_families.load_pools()[family]
-        table = pool[rng.integers(len(pool))]
+    from . import ordered_families
+    while True:
+        table = ordered_families.pick(str(rng.choice(ordered_families.FAMILIES)), rng)
+        if not table[0]:
+            break
     return ext.MooreTable(ext.life.format_bank(table))
 
 

@@ -115,11 +115,55 @@ A **hierarchical** (or "multi-octave") CA is a stack of binary lattices at resol
   rule bank by 90° partway through. `RotateOnDensityLadder` turns each time the
   coarsest layer's density has climbed another `delta`, like rungs of a ladder.
 
-**Rule families** (`studies/moore_families.py`) classify rules by behaviour rather than by
-table. The cityscape gives each of the fine layer's 8 contexts a rule from one family
-(the **context plan**: 2 dead, 4 static, 2 complex):
+**Rule families** (`studies/ordered_families.py`) classify rules by behaviour rather than by
+table. They are tested in this order, and a rule belongs to the first it passes:
 
-| family | behaviour | what it does in the volume |
+| family | behaviour | parameters |
+| --- | --- | --- |
+| loop | the scene repeats exactly, frozen or blinking | blinking, density, compactness, regrowth |
+| drift | patterns translate, making slanted shapes | heading, speed, density, compactness |
+| level | ends at about the same density from any start: 0 is reliably empty, 1 full | density, settling, compactness, friendly |
+| unstable | dies out from a dense start, and usually from a sparse one; survives in between | friendly, density, compactness |
+| wacky | everything else | settling, density, compactness |
+
+| parameter | meaning |
+| --- | --- |
+| density | share of cells alive once settled; for unstable, the starting density it survives best from |
+| compactness | size of the pieces, corrected for density: 0 or less looks like noise or a fine weave, 0.4 and up like solid pieces |
+| blinking | share of the occupied cells that blink: 0 is frozen, 1 is all flashing |
+| heading | the way patterns move: 0 is along an axis, 1 along a diagonal, and 0.5 is two cells one way for each one the other |
+| speed | cells moved per step |
+| settling | share of cells that stay the same from step to step in the long run: 1 has come to rest |
+| regrowth | density reached from a sparse start: whether the scene comes back once cleared |
+| friendly | share of cells still active in the **handover test**, where the rule takes over the streets between standing blocks of another rule, as a bank does in a city |
+
+The **pools** (`data/rule_pools.npz`) hold a few thousand rules of every family with their
+parameters, chosen from the wide search of section 8, for drawing "some rule of this family"
+at random. A plan entry can limit its draw, in the units above: `('level', {'density': (0,
+0.05)})`, `('drift', {'heading': (0, 0)})`.
+
+A **census** (`analysis/banks.py`) runs every rule of a set once from a few fixed starts
+and keeps the measured values as a table, so questions about them are answered from the
+table instead of by running the rules again.
+
+A **role** is what a slot of a hierarchy is for, given as a family and a range of its
+parameters. The cityscape gives each of the fine layer's 8 contexts one of three (the
+**context plan**: 2 sky, 4 pillars, 2 texture) and its coarse layers two others
+(`cityscape.ROLES`):
+
+| role | drawn from | what it does in the volume | older family |
+| --- | --- | --- | --- |
+| sky | `level`, density near 0, low friendly | empty sky, carves voids | dead |
+| pillars | `loop`, frozen, compactness near 0, some regrowth | pillars | static |
+| texture | `level`, sparse, with some change | ragged texture, horizontal streaks | complex |
+| territory | `loop`, almost frozen, sparse, larger pieces | coarse layers: where each role applies | slow |
+| district | the same, but dense | the coarsest layer | slow |
+
+**The older families.** The hierarchical scenes were designed with ten other families, and
+are being translated one by one (so far the cityscape). `studies/legacy_scenes.py` keeps
+their exact rules, labelled with the old names:
+
+| old family | behaviour | what it does in the volume |
 | --- | --- | --- |
 | dead | density → 0 from a dense start | empty sky, carves voids |
 | static | freezes at mid density | pillars |
@@ -132,27 +176,7 @@ table. The cityscape gives each of the fine layer's 8 contexts a rule from one f
 | frozen | compact, stops changing | coarse layers: a fixed layout |
 | glide | compact and translating | coarse layers: leaning structure |
 
-A **census** (`analysis/banks.py`) runs every rule of a set once from a few fixed starts
-and keeps the measured values as a table, so questions such as "which rules are slow?"
-are answered from the table instead of by running rules again. All 262,144 life-like
-rules have been measured this way, so a family's B/S members are simply the rows whose
-values fall in its bands. A family's **pool** is a sample of its members, each with a
-few table entries flipped, for drawing "some rule of this family" at random (no B/S
-rule translates, so the drift and glide pools are blends instead; see `moore_families.py`).
-
-Members of one family still differ, so every pool table also carries three **traits**,
-each with a 0-1 **slider**: its position among its family's pool (0.5 means typical
-for the family). **Density** is the table's final density from soups 85%, 50% and
-25% full. **Spindly** is the share of its final live cells with at most one live
-neighbour: a static bank's spindly cells become one-voxel vertical threads. **Activity**
-is how much stays active once it has settled, both from those soups and in a
-**handover test**, where the table takes over the streets between blocks of static
-material, as a bank does in a city. Dead banks range from clearing everything (low
-activity) through leaving spikes, gliders or moss on the walls to sustaining a
-churning mass (high); the dense-start test cannot tell these apart. A plan entry can
-limit its draw by sliders, e.g. `('dead', {'activity': (0, 0.8)})`.
-
-The **reference cityscape** is one draw from the pools, kept as its 15 rule tables
+The **reference cityscape** is one draw from the old pools, kept as its 15 rule tables
 (`cityscape.REFERENCE_BANKS`, each written as a B/S rule plus the few table entries
 flipped away from it), so it never changes when the families do. Drawing again
 (`cityscape.draw_banks(plan, seed)`) gives a different city in the same style.
@@ -172,8 +196,8 @@ stays in place.
 * **What can start.** Beside a flat upright surface a cell sees three live cells in a
   row and nothing else: table entry 224, 7, 148 or 41, for a surface on its low y, high
   y, low x or high x side ([HAND_CODED_RULES.md](HAND_CODED_RULES.md) uses the same fact
-  to round its fronts). A dead rule with the entry set grows a crust there; without it,
-  a rule can only start from edges, corners and roofs. Of the 509 dead rules 163 have
+  to round its fronts). A rule with the entry set grows a crust there; without it,
+  a rule can only start from edges, corners and roofs. Of the 509 rules of the old dead pool 163 have
   all four entries, 329 have none, and the other 17 have one or three. So the shape of
   the solids matters: in a test where each shape filled 8% of a small box, 361 of the
   rules built something on boxes, 435 on arches, 479 to 500 on shapes with ledges or
@@ -184,8 +208,8 @@ stays in place.
   outlives being fed. Cladding breaks into storeys, one per pulse, and a roof grows only
   if its solid was feeding when it ended.
 * **Unsuitable rules.** The box must stay empty unless fed, so rules with births from
-  nothing (table entry 0 set: not **quiescent**) do not suit it. No dead rule has them,
-  but about half of the static, complex, edge and grow pools do.
+  nothing (table entry 0 set: not **quiescent**) do not suit it. None that ends empty has
+  them (`unstable`, and `level` near density 0), but many of the others do.
 
 ## 6. Running and testing rules (`analysis/dynamics.py`)
 
@@ -260,11 +284,17 @@ slow; partial damage *and* mid density).
 * The **pattern score** (`rule_search.pattern_score`) tells noise from structure: the
   spectral flatness of a rule's space-time, from an FFT. White noise has equal power at
   every frequency and scores 0; any repeated or slanted arrangement scores higher.
-* **Coverage** (`studies/rule_database.py`) counts the **cells** (steps of density,
-  spindliness and activity) a family's rules reach. Rules are kept so that every cell
-  gets a similar number, not in proportion to how common they are.
-* **Input entropy** is how evenly a step looks up the table's entries. Ordered rules keep
-  it low and chaotic ones high; a rule whose entropy **swings** moves between the two.
+* A **cell** (`ordered_families.cells`) is one family's rules within one step of each of
+  its parameters. The search spreads its chains over them, and rules are kept so that every cell gets a similar number, not in proportion
+  to how common they are; uneven steps give some ranges more.
+* **Steered** tries (`rule_search.Archive`) start from a known rule in one of the cells with the
+  fewest rules, instead of from wherever a chain has got to, and learn which operators lead
+  from each family to such cells. Where a change starts matters far more than which operator
+  makes it: rare rules are mostly found next to other rare rules.
+* A **flashing** rule (`rule_search.is_flashing`) switches much of the lattice on and off
+  together. Its density looks moderate only on average, and its pieces large only because
+  almost everything is one piece, so searches that aim at a parameter drift toward such rules.
+  They are kept when found, but nothing starts from them.
 
 ## 9. Glossary
 

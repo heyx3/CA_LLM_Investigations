@@ -33,6 +33,7 @@ import numpy as np
 
 from ..rulesets import extensions as ext
 from ..rulesets.boundaries import Constant
+from .ordered_families import FAMILIES, pick
 
 
 def _triplanar(name):
@@ -184,7 +185,6 @@ def shade(grown, n):
 # family, any start, any outer boundary, the core shown as live or as the rule's own
 # solid.  Nothing is screened, so many come out empty or full; that is the point.
 
-SWEEP_FAMILIES = ('dead', 'static', 'complex', 'edge', 'erode', 'grow', 'slow', 'frozen', 'glide', 'drift')
 DEPOSITION_KEYS = ('radius', 'n_states', 'birth', 'freeze', 'block', 'freeze_radius', 'block_radius')
 
 
@@ -204,10 +204,7 @@ def _broad_rule(rng):
         from .deposition_shells import PICKS
         run = PICKS[str(rng.choice(sorted(PICKS)))].run
         return ext.Deposition(**{k: run[k] for k in DEPOSITION_KEYS if k in run}), kind, run['p0']
-    from . import moore_families
-    pools = moore_families.load_pools()
-    family = str(rng.choice(SWEEP_FAMILIES))
-    return ext.MooreTable(ext.life.format_bank(pools[family][rng.integers(len(pools[family]))])), kind, None
+    return ext.MooreTable(family_table(rng, str(rng.choice(FAMILIES)))), kind, None
 
 
 def _broad_layer(rng, thickness, core=False):
@@ -424,7 +421,7 @@ def hierarchy_banks(name):
 
 
 def random_hierarchy_banks(rng):
-    """A cityscape-style rule draw (cityscape.draw_banks), as text."""
+    """A rule set in the cityscape's style, as text."""
     from . import cityscape as city
     return _as_text(city.draw_banks(seed=int(rng.integers(2 ** 31))))
 
@@ -440,11 +437,9 @@ def moore_shell(rule, boundary=Constant(0), p=1.0, thin=None):
     return ext.Layer(_damped(ext.MooreTable(rule), p), ext.Empty(), boundary, ext.Sweep(period=thin))
 
 
-def family_table(rng, family):
-    """One random table of a Moore family's pool, as text."""
-    from . import moore_families
-    pool = moore_families.load_pools()[family]
-    return ext.life.format_bank(pool[rng.integers(len(pool))])
+def family_table(rng, family, **limits):
+    """One random table of a Moore family's pool (within `limits`), as text."""
+    return ext.life.format_bank(pick(family, rng, **limits))
 
 
 # ---------------------------------------------------------------- districts (2D extensions through time)
@@ -454,9 +449,6 @@ def family_table(rng, family):
 # Extending in x and y only, with z as time for every layer, makes the core a central
 # district running the whole height and each shell a ring of districts around it,
 # driven by the inner district's edge on every step: concentric cityscape districts.
-
-DISTRICT_FAMILIES = SWEEP_FAMILIES
-
 
 def district_core(rng):
     """A cityscape core: the reference (a third of the time) or a cityscape-style rule
@@ -472,7 +464,7 @@ def district_layer(rng):
     boundary = 'wrap' if rng.random() < 0.5 else Constant(0)
     kind = str(rng.choice(['moore', 'city', 'driven_city']))
     if kind == 'moore':
-        rule = family_table(rng, str(rng.choice(DISTRICT_FAMILIES)))
+        rule = family_table(rng, str(rng.choice(FAMILIES)))
         p = 1.0 if rng.random() < 0.6 else float(rng.choice([0.2, 0.35, 0.5, 0.75]))
         start = ext.Soup(0.5) if rng.random() < 0.6 else ext.Empty()
         return ext.Layer(_damped(ext.MooreTable(rule), p), start, boundary, ext.Sweep())
@@ -496,25 +488,26 @@ def district_draw(rng, extensions=2, height=144):
 # coarse layers choose the fine layer's rules.  The core's plan zones ring 1 at 3x,
 # and ring 2 sees the core at 9x and ring 1 at 3x: a self-similar nesting.
 # Bank 0 rules where the inner region is empty, bank 1 where it is solid; the family
-# pairs follow the cityscape's plan (quiet families where it is empty, building ones
+# pairs follow the cityscape's plan (rules that stay sparse where it is empty, building ones
 # where it is solid), unscreened.
 
 # zoned2 used every family on both sides and the zones did not show: quiet families
 # where the inner region is empty, building ones where it is solid, as the cityscape's
-# plan has dead where its territories are void
-ZONE_OFF = ('dead', 'erode')
-ZONE_ON = ('static', 'grow', 'frozen', 'slow')
+# plan empties its fine layer where its territories are void
+ZONE_OFF = (('level', {'density': (0, 0.1)}), ('unstable', {}))
+ZONE_ON = (('loop', {'blinking': (0, 0.1)}), ('level', {'density': (0.4, 0.95), 'compactness': (0.3, 1)}),
+           ('wacky', {'settling': (0.95, 1), 'compactness': (0.3, 1)}))
 ZONE_SMOOTH = (4, 6, 8)
 
 
 def zoned_layer(rng):
     """A zoned ring; the bank for empty zones is quiescent (empty stays empty there:
     zoned1 had rings filled by B0 tables in their 'off' bank), the other unscreened."""
-    off, on = str(rng.choice(ZONE_OFF)), str(rng.choice(ZONE_ON))
-    quiet = family_table(rng, off)
+    (off, sparse), (on, solid) = ZONE_OFF[rng.integers(len(ZONE_OFF))], ZONE_ON[rng.integers(len(ZONE_ON))]
+    quiet = family_table(rng, off, **sparse)
     while ext.life.parse_bank(quiet)[0]:
-        quiet = family_table(rng, off)
-    tables = (quiet, family_table(rng, on))
+        quiet = family_table(rng, off, **sparse)
+    tables = (quiet, family_table(rng, on, **solid))
     start = ext.Soup(0.5) if rng.random() < 0.7 else ext.Empty()
     boundary = 'wrap' if rng.random() < 0.5 else Constant(0)
     return ext.Layer(ext.Banks(tables), start, boundary, ext.ContextSweep(smooth=int(rng.choice(ZONE_SMOOTH))))

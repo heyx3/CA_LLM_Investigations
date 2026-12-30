@@ -3,14 +3,16 @@ and searching, as opposed to the CAs themselves (ca3d.rulesets) and the general 
 (ca3d.analysis), both of which this package builds on.  A module specific to one kind
 of CA is named after it.
 
-  moore_families     families of 512-entry Moore rules (dead, static, complex, slow, ...),
-                     their pools and traits
-  rule_search        a long, wide search for more Moore rules, on every core
+  ordered_families   the five families of 512-entry Moore rules, their parameters, and the
+                     pools scenes draw from
+  rule_search        a long, wide search for Moore rules, on every core
   rule_database      choosing an even spread of the rules it finds, to a given size
-  hierarchy_designs  hierarchical CAs described by Moore families (Design) and one rule
+  hierarchy_designs  hierarchical CAs described by the roles of their rules (Design) and one rule
                      draw of them (Instance)
   cityscape          the reference cityscape, its design and profile, and the bands
                      other hierarchies are judged by
+  legacy_scenes      the scenes drawn from the ten older families, kept as exact rules until
+                     they are translated
   hierarchy_kinds    new kinds of hierarchical scene: hand-designed roles for every layer
                      and hand-built rule tables
   line_volumes       what the 1D-grown volumes share: the 1D rule and start (Sheet), the

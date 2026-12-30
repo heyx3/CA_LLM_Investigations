@@ -1,4 +1,4 @@
-"""Tests of the studied CAs (ca3d.studies): the Moore-rule families and their pools,
+"""Tests of the studied CAs (ca3d.studies): the scenes kept from the older rule families,
 the cityscape and hierarchy designs, the double space-time and triplanar designs and
 picks, the saved catalogue, the scenes built from them and the replayed experiments."""
 import json
@@ -7,56 +7,22 @@ from dataclasses import asdict, replace
 import numpy as np
 import pytest
 
-from ca3d.analysis import banks, dynamics, metrics, search
+from ca3d.analysis import dynamics, metrics, search
 from ca3d.rulesets import life, octaves, post_effects, triplanar
-from ca3d.studies import (cityscape, experiments, hierarchy_designs, line_volumes, moore_families, octave_mixes, saved,
-                          scenes)
+from ca3d.studies import (cityscape, experiments, hierarchy_designs, hierarchy_kinds, legacy_scenes, line_volumes,
+                          octave_mixes, ordered_families, saved, scenes)
 from ca3d.studies import double_spacetime as double_spacetime_study, triplanar as triplanar_study
 
 
-def test_family_pools_hold_members_of_their_family():
-    # a sample of each pool still passes its family's own test
-    pools = moore_families.load_pools()
-    for name in moore_families.FAMILIES:
-        sample = pools[name][::max(1, len(pools[name]) // 8)][:8]
-        assert moore_families.select(name, sample).all(), name
+@pytest.mark.parametrize('name', ['cityscape_ladder', 'cityscape_twin', 'hierarchy_moore', 'kind_caves_0'])
+def test_legacy_scenes_rebuild_exactly(name):
+    # one of each way of building them
+    assert legacy_scenes.digest(legacy_scenes.volume(name)) == legacy_scenes.get(name)['sha1']
 
 
-def test_pool_traits_and_limited_draws():
-    pools = moore_families.load_pools()
-    traits = moore_families.load_traits(pools)
-    for name in moore_families.FAMILIES:
-        assert all(len(traits[name][t]) == len(pools[name]) for t in moore_families.TRAITS), name
-        s = moore_families.sliders(name, traits)
-        assert s.shape == (len(pools[name]), len(moore_families.TRAITS)) and (s >= 0).all() and (s <= 1).all()
-    # a limited entry stays within its limits
-    calm = moore_families.allowed('dead', {'activity': (0, 0.5)}, traits)
-    s = moore_families.sliders('dead', traits)[:, moore_families.TRAITS.index('activity')]
-    assert (s[calm] <= 0.5).all() and len(calm) < len(pools['dead'])
-    drawn = moore_families.draw_plan([('dead', {'activity': (0, 0.5)})] * 3, np.random.default_rng(1), pools, traits)
-    members = {pools['dead'][i].tobytes() for i in calm}
-    assert all(t.tobytes() in members for t in drawn)
-
-
-def test_activity_orders_the_ways_dead_banks_handle_material():
-    # dead banks taking over a static city: one clears everything, one leaves spikes,
-    # one leaves gliders (the cityscape's fences), one sustains a churning mass
-    banks = {'clean': 'B4/S ^124,247,385,454', 'spikes': 'B678/S3468 ^109,326,353,432',
-             'fences': 'B58/S4568 ^16,234,343,466', 'mass': 'B348/S12 ^17,134,346,486'}
-    activity = [moore_families.trait_values(life.parse_bank(b))[2] for b in banks.values()]
-    assert activity == sorted(activity), dict(zip(banks, activity))
-    assert activity[0] < 0.01 and activity[-1] > 0.3
-
-
-def test_census_agrees_with_running_each_family():
-    # family verdicts read from a census equal those of running each family's pipeline
-    space = moore_families.LIFE_LIKE
-    known = experiments.RECORDED_SLOW_RULES + ['B678/S3468', 'B038/S0123458', 'B046/S013']
-    tables = np.concatenate([[life.parse_bs(r) for r in known],
-                             space.enumerate()[np.random.default_rng(11).choice(2 ** 18, 36, replace=False)]])
-    found = banks.census(space, tables, moore_families.SOUPS, jobs=2, log=None)
-    for name, pipeline in moore_families.FAMILIES.items():
-        assert np.array_equal(found.select(pipeline), moore_families.select(name, tables)), name
+def test_untranslated_scenes_say_so():
+    with pytest.raises(ValueError, match='has not been translated'):
+        hierarchy_kinds.draw('woven', np.random.default_rng(0))
 
 
 def test_recorded_slow_criteria_match_the_notes():
@@ -112,13 +78,21 @@ def same_run(a, b, steps=24):
 
 def test_cityscape_is_an_instance_of_its_design():
     assert same_run(cityscape.reference().build(64), cityscape.make(n=64))
-    assert cityscape.DESIGN.label == '1.2.4.8 DDSSSSCC www'
-    pools = moore_families.load_pools()
+    assert cityscape.DESIGN.label == '1.2.4.8 SSPPPPTT ttd'
     plan = cityscape.PLANS['4/2/2']
-    banks = cityscape.draw_banks(plan, 7, pools=pools)
-    assert same_run(cityscape.plan_design(plan).build(7, 64, pools), cityscape.make(banks, 64, ic_seed=7))
-    with pytest.raises(ValueError):             # limits apply to every draw of a family
-        cityscape.plan_design(['dead', ('dead', {'activity': (0, 0.5)})] + ['static'] * 6)
+    banks = cityscape.draw_banks(plan, 7)
+    assert same_run(cityscape.plan_design(plan).build(7, 64), cityscape.make(banks, 64, ic_seed=7))
+
+
+def test_every_role_draws_what_it_says():
+    pools, parameters = ordered_families.load_pools(), ordered_families.load_parameters()
+    design = cityscape.DESIGN
+    for layer, (tables, roles) in enumerate(zip(design.draw_banks(5), design.slot_roles())):
+        for context, (table, role) in enumerate(zip(tables, roles)):
+            family, limits = cityscape.ROLES[role]
+            assert design.role(layer, context) == role
+            at = int(np.flatnonzero((pools[family] == table).all(axis=1))[0])
+            assert all(low <= parameters[family][p][at] <= high for p, (low, high) in limits.items()), role
 
 
 def test_judged_draws_are_kept_as_tables():
@@ -126,17 +100,16 @@ def test_judged_draws_are_kept_as_tables():
     for name, entry in cityscape.JUDGED_DRAWS.items():
         tables = cityscape.judged_banks(name)
         assert [t.shape for t in tables] == [t.shape for t in reference], name
-        assert [[f for f, _ in layer] for layer in entry['banks']] == cityscape.DESIGN.slot_families(), name
+        assert [[f for f, _ in layer] for layer in entry['banks']] == cityscape.DESIGN.slot_roles(), name
         assert cityscape.make(tables, 32, ic_seed=entry['ic_seed']).run(8).fine.any(), name
 
 
 def test_design_conventions_and_text_forms():
-    pools = moore_families.load_pools()
-    d = hierarchy_designs.Design((1, 2, 4), ('dead', 'static', 'grow', 'complex'), ('glide', 'slow'), slowdown=2,
-                      rotation='every20', coarse_start='rings', limits=(('dead', 'activity', 0.0, 0.8),))
+    d = hierarchy_designs.Design((1, 2, 4), ('sky', 'loop', 'level', 'wacky'), ('drift', 'level'), slowdown=2,
+                      rotation='every20', coarse_start='rings', roles={'sky': ('unstable', {'friendly': (0.0, 0.8)}), 'slant': ('drift', {'heading': (0.0, 0.0)})})
     city_like = replace(d, convention='cityscape')
-    assert same_run(d.build(4, 48, pools), d.build(4, 48, pools))
-    assert not all(np.array_equal(a, b) for a, b in zip(d.draw_banks(4, pools), city_like.draw_banks(4, pools)))
+    assert same_run(d.build(4, 48), d.build(4, 48))
+    assert not all(np.array_equal(a, b) for a, b in zip(d.draw_banks(4), city_like.draw_banks(4)))
     assert d.ic_seed_for(4) == 1004 and city_like.ic_seed_for(4) == 4
     assert 'convention' not in d.to_json() and hierarchy_designs.Design.from_json(d.to_json()) == d
     assert hierarchy_designs.Design.from_json(city_like.to_json()) == city_like
@@ -144,21 +117,20 @@ def test_design_conventions_and_text_forms():
     assert hierarchy_designs.rotation_policy('ladder').delta == 0.05 and hierarchy_designs.rotation_policy('ladder0.1').delta == 0.1
     assert hierarchy_designs.slot_name(0, 0b110, 8) == 'L0.110' and hierarchy_designs.slot_name(3, 0, 1) == 'L3'
     with pytest.raises(ValueError):
-        hierarchy_designs.Design((1, 2), ('dead',), ('slow',))           # 2 layers need 2 fine contexts
+        hierarchy_designs.Design((1, 2), ('loop',), ('level',))           # 2 layers need 2 fine contexts
 
 
 def test_instances_save_and_rebuild_exactly(tmp_path):
-    pools = moore_families.load_pools()
-    d = hierarchy_designs.Design((1, 2, 4, 8), tuple(cityscape.PLAN), ('glide', 'slow', 'frozen'), coarse_start='half_plane')
-    inst = hierarchy_designs.Instance.draw(d, 3, pools)
-    assert same_run(inst.build(64), d.build(3, 64, pools))
+    d = hierarchy_designs.Design((1, 2, 4, 8), ('unstable', 'loop') * 4, ('drift', 'level', 'loop'), coarse_start='half_plane')
+    inst = hierarchy_designs.Instance.draw(d, 3)
+    assert same_run(inst.build(64), d.build(3, 64))
     again = hierarchy_designs.Instance.from_json(json.loads(json.dumps(inst.to_json())))
     assert same_run(again.build(64), inst.build(64))
     path = tmp_path / 'saved.json'
     saved.keep(saved.from_instance('city', inst, 64, {'density': 0.2}), path)
     entry = saved.get('city', path)
     assert same_run(entry.build(), inst.build(64)) and same_run(entry.build(48, 9), inst.build(48, 9))
-    assert entry.settings['banks'][3][0][0] == 'frozen'
+    assert entry.settings['banks'][3][0][0] == 'loop'
 
 
 # ---------------------------------------------------------------- recording and replaying draws
@@ -166,7 +138,7 @@ def test_instances_save_and_rebuild_exactly(tmp_path):
 def test_draw_log_records_and_replays():
     reference = cityscape.reference_banks()
     draws = hierarchy_designs.DrawLog()
-    draws.get('ref', lambda: reference, cityscape.DESIGN.slot_families(), ic_seed=3)
+    draws.get('ref', lambda: reference, cityscape.DESIGN.slot_roles(), ic_seed=3)
     draws.note('ref', extra='kept')
     replay = hierarchy_designs.DrawLog(json.loads(json.dumps(draws.records())))
     assert replay.replaying and replay.keys() == ['ref']
@@ -177,13 +149,15 @@ def test_draw_log_records_and_replays():
         replay.get('other', lambda: reference)
 
 
-@pytest.mark.parametrize('name', ['context_plans', 'layer_ablation'])
+@pytest.mark.parametrize('name', ['context_plans', 'plan_search', 'layer_ablation'])
 def test_pool_drawing_experiments_replay_their_rulesets(name):
     quiet = lambda *a: None                     # noqa: E731
     first = experiments.EXPERIMENTS[name](quick=True, log=quiet)
     records = json.loads(json.dumps(first['rulesets'].rows))
     again = experiments.EXPERIMENTS[name](quick=True, log=quiet, rulesets=records)
     assert first['runs'].rows == again['runs'].rows
+    legacy = json.loads((legacy_scenes.DATA / 'legacy_rulesets' / f'{name}.rulesets.json').read_text(encoding='utf-8'))
+    assert len(experiments.EXPERIMENTS[name](quick=True, log=quiet, rulesets=legacy)['runs']) == len(first['runs'])
 
 
 @pytest.mark.parametrize('name', ['hierarchy_random', 'hierarchy_moore', 'cityscape_twin', 'octave_mix'])

@@ -5,6 +5,7 @@ stored octave blend, to a PNG.
     python scripts/render_scene.py tower_field --size 96
     python scripts/render_scene.py t0378_ramp
     python scripts/render_scene.py mix5:02 --res 1600
+    python scripts/render_scene.py legacy:kind_woven_0       # a scene of the old rule families (studies/legacy_scenes.py)
     python scripts/render_scene.py --list
 """
 import argparse

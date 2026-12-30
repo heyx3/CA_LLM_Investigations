@@ -1,16 +1,19 @@
 """Hierarchical CAs described by families: designs, and the concrete CAs drawn from them.
 
-A *design* says which rule family every bank slot draws from (studies/moore_families.py),
-plus the layer scales, schedule, rotation and starting pattern.  A seed turns it into
+A *design* gives every bank slot a *role*: a family of rules (studies/ordered_families.py), or a
+named part of one.  It also has the layer scales, schedule, rotation and starting pattern.  A seed turns it into
 a concrete CA: one table per slot, drawn from the family pools, and the starting
 states.  An *instance* is that concrete CA written down (the design, its exact tables
 and its start seed), so it rebuilds identically even after the pools change.
 
-    d = Design((1, 2, 4, 8), ('dead', 'dead', 'static', 'static', 'static', 'static',
-               'complex', 'complex'), ('slow', 'slow', 'slow'))
-    ca = d.build(seed=2, n=144, pools=moore_families.load_pools())
-    inst = Instance.draw(d, 2, pools)              # the same CA, tables kept
+    d = Design((1, 2, 4), ('sky', 'loop', 'loop', 'wacky'), ('drift', 'drift'),
+               roles={'sky': ('level', {'density': (0, 0.02)})})
+    ca = d.build(seed=2, n=144)
+    inst = Instance.draw(d, 2)                     # the same CA, tables kept
     saved.keep(saved.from_instance('my_city', inst, n=144))
+
+Designs written before the families were replaced name the ten old ones.  Their labels and stored instances still work, but they draw nothing new until they are
+translated (see legacy_scenes.py).
 
 The cityscape's design is cityscape.DESIGN; the reference cityscape is one instance of
 it (cityscape.REFERENCE_BANKS, ic_seed 3).
@@ -21,7 +24,7 @@ record, taking the recorded tables instead of drawing (which the pools may no lo
 give):
 
     log = DrawLog(recorded)                     # recorded: an earlier log.records(), or None
-    banks = log.get('plan 4/2/2 seed 3', lambda: cityscape.draw_banks(plan, 3), labels)
+    banks = log.get('plan 4/2/2 seed 3', lambda: design.draw_banks(3), labels)
     log.save(out / 'rulesets.json')
 
 Conventions.  How a seed becomes tables and starting states has been done two ways,
@@ -42,21 +45,22 @@ Rotation is written as text: 'none', 'every<steps>' (hierarchy.RotateEvery) or
 'ladder' / 'ladder<delta>' (hierarchy.RotateOnDensityLadder, delta 0.05 by default).
 """
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 import numpy as np
 
 from ..rulesets import hierarchy, initial
 from ..rulesets.rules import from_hex, to_hex
-from . import moore_families
+from . import ordered_families
 
 CONVENTIONS = ('design', 'cityscape')
 
-# One letter per family in design labels: upper case for the fine layer's families,
-# lower case for the coarse layers'.
-FAMILY_CODES = {'dead': 'D', 'static': 'S', 'complex': 'C', 'edge': 'E', 'erode': 'R',
-                'grow': 'G', 'drift': 'X', 'slow': 'w', 'frozen': 'f', 'glide': 'g'}
+# One letter per family in design labels; a role's is its first, in lower case in a coarse layer.
+# After the first line come the old families.
+FAMILY_CODES = {'loop': 'L', 'drift': 'X', 'level': 'V', 'unstable': 'O', 'wacky': 'W',
+                'dead': 'D', 'static': 'S', 'complex': 'C', 'edge': 'E', 'erode': 'R',
+                'grow': 'G', 'slow': 'w', 'frozen': 'f', 'glide': 'g'}
 
 
 # ---------------------------------------------------------------- building blocks
@@ -126,17 +130,17 @@ def slot_name(layer, context, n_banks):
 
 @dataclass(frozen=True)
 class Design:
-    """A hierarchical CA described by families, not tables (all-parents wiring).
+    """A hierarchical CA described by roles, not tables (all-parents wiring).
 
     scales        layer scales, finest first
-    plan          the fine layer's family for each context (2 ** (layers - 1) of them)
-    coarse        each coarse layer's family, layer 1 first
+    plan          the fine layer's role for each context (2 ** (layers - 1) of them)
+    coarse        each coarse layer's role, layer 1 first
     slowdown      coarse layer i updates every scale_i * slowdown steps
     rotation      'none', 'every<steps>' or 'ladder[<delta>]' (module docstring)
     coarse_start  'coin' (fair coin flips) or an initial.STARTS pattern, block-averaged
                   to each coarse layer's scale
-    limits        (family, trait, lo, hi) slider limits (moore_families.TRAITS) on every
-                  draw from that family, e.g. ('dead', 'activity', 0.0, 0.8)
+    roles         {name: (family, limits)}: the roles in the plan and the coarse layers that are
+                  not simply a family, with limits as ordered_families.draw_plan takes them
     convention    how a seed becomes tables and starts: 'design' or 'cityscape'
     """
     scales: tuple
@@ -145,7 +149,7 @@ class Design:
     slowdown: int = 1
     rotation: str = 'none'
     coarse_start: str = 'coin'
-    limits: tuple = ()
+    roles: dict = field(default_factory=dict, hash=False)
     convention: str = 'design'
 
     def __post_init__(self):
@@ -159,30 +163,29 @@ class Design:
 
     @property
     def label(self):
-        """`scales | fine plan | coarse families | options`, one letter per family
-        (FAMILY_CODES): the cityscape's design is '1.2.4.8 DDSSSSCC www'."""
+        """`scales | fine plan | coarse families | options`, one letter per role
+        (FAMILY_CODES): the cityscape's design is '1.2.4.8 SSPPPPTT ttd'."""
         parts = ['.'.join(map(str, self.scales)),
-                 ''.join(FAMILY_CODES[f] for f in self.plan),
-                 ''.join(FAMILY_CODES[f] for f in self.coarse)]
+                 ''.join(FAMILY_CODES.get(r) or r[0].upper() for r in self.plan),
+                 ''.join(FAMILY_CODES.get(r) or r[0].lower() for r in self.coarse)]
         if self.slowdown > 1:
             parts.append(f'slow x{self.slowdown}')
         if self.rotation != 'none':
             parts.append(self.rotation)
         if self.coarse_start != 'coin':
             parts.append(self.coarse_start)
-        parts += [f'{FAMILY_CODES[f]} {t[:3]}{lo:g}-{hi:g}' for f, t, lo, hi in self.limits]
         return ' '.join(parts)
 
-    def limits_for(self, family):
-        """{trait: (lo, hi)} on this family's draws."""
-        return {t: (lo, hi) for f, t, lo, hi in self.limits if f == family}
+    def source(self, role):
+        """(family, limits) the rules of a role are drawn from."""
+        return self.roles.get(role, (role, {}))
 
-    def family(self, layer, context):
-        """The family the bank in this slot is drawn from."""
+    def role(self, layer, context):
+        """The role of the bank in this slot."""
         return self.plan[context] if layer == 0 else self.coarse[layer - 1]
 
-    def slot_families(self):
-        """Every slot's family, per layer (the nesting hierarchy.format_banks takes)."""
+    def slot_roles(self):
+        """Every slot's role, per layer (the nesting hierarchy.format_banks takes)."""
         return [list(self.plan)] + [[f] * hierarchy.n_contexts(i, len(self.scales))
                                     for i, f in enumerate(self.coarse, 1)]
 
@@ -194,32 +197,22 @@ class Design:
         """The start seed rule draw `seed` is started from."""
         return seed + 1000 if self.convention == 'design' else seed
 
-    def _entries(self, family, count=1):
-        limits = self.limits_for(family)
-        return [(family, limits) if limits else family] * count
-
-    def draw_banks(self, seed, pools=None, traits=None):
-        """Rule draw `seed`: one table per slot from the slot's family pool (within the
-        design's limits), one (contexts, 512) array per layer.  `traits` are
-        moore_families.load_traits(pools), loaded if needed and not given."""
-        pools = moore_families.load_pools() if pools is None else pools
-        if traits is None and self.limits:
-            traits = moore_families.load_traits(pools)
+    def draw_banks(self, seed, pools=None, parameters=None):
+        """Rule draw `seed`: one table per slot from the pool rules of its role, one (contexts, 512) array per layer.  `pools` and `parameters`:
+        ordered_families.load_pools() and load_parameters() unless given."""
         rng = np.random.default_rng(seed)
         n_layers = len(self.scales)
-        plan = [e for f in self.plan for e in self._entries(f)]
+        plan = [self.source(r) for r in self.plan]
 
-        def coarse_layer(i, family):
+        def coarse_layer(i, role):
             n_ctx = hierarchy.n_contexts(i, n_layers)
-            if self.limits_for(family):
-                return moore_families.draw_plan(self._entries(family, n_ctx), rng, pools, traits)
-            return hierarchy.banks_from_pool(pools[family], n_ctx, rng)
+            return ordered_families.draw_plan([self.source(role)] * n_ctx, rng, pools, parameters)
 
         if self.convention == 'design':
-            return ([moore_families.draw_plan(plan, rng, pools, traits)] +
+            return ([ordered_families.draw_plan(plan, rng, pools, parameters)] +
                     [coarse_layer(i, f) for i, f in enumerate(self.coarse, 1)])
         banks = [coarse_layer(i, f) for i, f in enumerate(self.coarse[:1] + self.coarse)]
-        banks[0] = moore_families.draw_plan(plan, rng, pools, traits)
+        banks[0] = ordered_families.draw_plan(plan, rng, pools, parameters)
         return banks
 
     def start_states(self, ic_seed, n):
@@ -230,9 +223,9 @@ class Design:
         """The HierarchicalCA running `banks` from `states` on this design's schedule."""
         return assemble(banks, self.scales, states, self.periods, self.rotation)
 
-    def build(self, seed, n, pools=None, traits=None):
+    def build(self, seed, n, pools=None, parameters=None):
         """The HierarchicalCA for rule draw `seed`, started from ic_seed_for(seed)."""
-        return self.assemble(self.draw_banks(seed, pools, traits), self.start_states(self.ic_seed_for(seed), n))
+        return self.assemble(self.draw_banks(seed, pools, parameters), self.start_states(self.ic_seed_for(seed), n))
 
     def to_json(self):
         d = asdict(self)
@@ -244,7 +237,8 @@ class Design:
     def from_json(cls, d):
         return cls(tuple(d['scales']), tuple(d['plan']), tuple(d['coarse']), d.get('slowdown', 1),
                    d.get('rotation', 'none'), d.get('coarse_start', 'coin'),
-                   tuple(tuple(x) for x in d.get('limits', ())), d.get('convention', 'design'))
+                   {name: (family, {p: tuple(band) for p, band in limits.items()})
+                    for name, (family, limits) in d.get('roles', {}).items()}, d.get('convention', 'design'))
 
 
 # ---------------------------------------------------------------- instances
@@ -259,9 +253,9 @@ class Instance:
     ic_seed: int
 
     @classmethod
-    def draw(cls, design, seed, pools=None, traits=None, **extra):
+    def draw(cls, design, seed, pools=None, parameters=None, **extra):
         """Rule draw `seed` of `design`, exactly as Design.build makes it."""
-        return cls(design, design.draw_banks(seed, pools, traits), design.ic_seed_for(seed), **extra)
+        return cls(design, design.draw_banks(seed, pools, parameters), design.ic_seed_for(seed), **extra)
 
     def build(self, n, ic_seed=None):
         """The HierarchicalCA on an n x n lattice, started from `ic_seed` if given."""
@@ -269,8 +263,8 @@ class Instance:
         return self.design.assemble([np.array(b, np.uint8) for b in self.banks], states)
 
     def formatted_banks(self):
-        """The banks as text, hierarchy.format_banks style, with each slot's family."""
-        return hierarchy.format_banks(self.banks, self.design.slot_families())
+        """The banks as text, hierarchy.format_banks style, with each slot's role."""
+        return hierarchy.format_banks(self.banks, self.design.slot_roles())
 
     def to_json(self):
         extra = {f.name: getattr(self, f.name) for f in fields(self) if f.name not in ('design', 'banks', 'ic_seed')}

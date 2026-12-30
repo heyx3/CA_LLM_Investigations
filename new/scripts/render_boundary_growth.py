@@ -1,16 +1,17 @@
 """Explore Boundary Growth (ca3d/rulesets/boundary_growth.py): run rules from a Moore
 family on permanent solids (or between noise walls) and render them on one sheet.
 
-    python scripts/render_boundary_growth.py                          # 12 varied dead rules
-    python scripts/render_boundary_growth.py --family erode --count 8
-    python scripts/render_boundary_growth.py --limit activity 0 0.4   # calm dead rules only
+    python scripts/render_boundary_growth.py                          # 12 varied unstable rules
+    python scripts/render_boundary_growth.py --family wacky --count 8
+    python scripts/render_boundary_growth.py --limit friendly 0 0.4   # calm unstable rules only
+    python scripts/render_boundary_growth.py --family level --limit density 0 0.02     # rules that empty from any start
     python scripts/render_boundary_growth.py --pick 15 58 "B4/S3"     # pool indices or rules
     python scripts/render_boundary_growth.py --pick 15 --sweep pulse_period 0 4 16 48
     python scripts/render_boundary_growth.py --pick 168 --sweep solid_kind boxes stepped arches
     python scripts/render_boundary_growth.py --solid-density 0 --border-density 0.5   # walls only
     python scripts/render_boundary_growth.py --solid-density 0 --boundary stripes    # a design of studies/boundary_driven
 
-Without --pick, the whole family (within its --limit sliders) is run small, and the sheet
+Without --pick, the whole family (within its --limit ranges) is run small, and the sheet
 shows rules that differ most from each other in what they build, from those that only
 dress the surfaces to those that fill the box.  Rules that build nothing are left out, and
 so are rules with births from nothing, which fill the box without being fed.
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ca3d.render3D import sheets                          # noqa: E402
 from ca3d.rulesets import boundary_growth, life           # noqa: E402
-from ca3d.studies import boundary_driven, moore_families, scenes      # noqa: E402
+from ca3d.studies import boundary_driven, ordered_families, scenes      # noqa: E402
 
 # the parameters of boundary_growth.surroundings and their defaults
 PARAMETERS = {name: p.default for name, p in inspect.signature(boundary_growth.surroundings).parameters.items()
@@ -90,9 +91,9 @@ def render(job):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--family', default='dead', choices=list(moore_families.FAMILIES))
-    p.add_argument('--limit', nargs=3, action='append', default=[], metavar=('TRAIT', 'LO', 'HI'),
-                   help=f'only rules with this 0-1 slider in the range; traits: {", ".join(moore_families.TRAITS)}')
+    p.add_argument('--family', default='unstable', choices=ordered_families.FAMILIES)
+    p.add_argument('--limit', nargs=3, action='append', default=[], metavar=('PARAMETER', 'LO', 'HI'),
+                   help=f'only rules with this parameter in the range; {", ".join(ordered_families.ALL_PARAMETERS)}')
     p.add_argument('--count', type=int, default=12)
     p.add_argument('--pick', nargs='+', metavar='RULE',
                    help='these rules instead: positions in the family pool, or rules as life.format_bank writes them')
@@ -113,14 +114,14 @@ def main():
     if args.sweep and args.sweep[0] not in PARAMETERS:
         p.error(f'--sweep takes one of {", ".join(PARAMETERS)}')
 
-    pool = moore_families.load_pools()[args.family]
+    pool = ordered_families.load_pools()[args.family]
     with ProcessPoolExecutor(args.jobs) as executor:
         if args.pick:
             rules = [(f'{args.family} #{r}', pool[int(r)]) if r.isdigit() else ('', life.parse_bank(r))
                      for r in args.pick]
         else:
-            limits = {trait: (float(lo), float(hi)) for trait, lo, hi in args.limit}
-            index = moore_families.allowed(args.family, limits) if limits else np.arange(len(pool))
+            limits = {name: (float(lo), float(hi)) for name, lo, hi in args.limit}
+            index = ordered_families.allowed(args.family, limits) if limits else np.arange(len(pool))
             fed = index[pool[index, 0] == 0]
             chunks = np.array_split(fed, max(1, len(fed) // 16))
             values = np.array(sum(executor.map(survey, [(pool[c], params, args.seed) for c in chunks]), []))

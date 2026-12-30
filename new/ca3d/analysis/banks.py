@@ -2,8 +2,8 @@
 
 A rule bank is one rule table (in a hierarchy, the table a layer uses in one context).
 What a bank does inside a hierarchy is hard to read from its table, so banks are
-classified the way studies/moore_families.py does it: run each one alone from a few fixed
-starts and measure what it does.  A *census* runs a whole set of rules (a complete rule
+classified by running each one alone from a few fixed
+starts and measuring what it does.  A *census* runs a whole set of rules (a complete rule
 space, when it is small enough to list) from every start, records every measure
 without filtering anything, and keeps the values.  Questions about the rules ("which
 are slow?", "how do the static ones differ?") are then answered from the table instead
@@ -13,7 +13,7 @@ of by running the rules again.
                                                       Criterion('compactness', None)])}
     space = dynamics.Totalistic()
     found = banks.census(space, space.enumerate(), soups, jobs=20)   # all 2**18 B/S rules
-    slow = found.tables[found.select(families.FAMILIES['slow'])]
+    slow = found.tables[found.select(Pipeline.single([Criterion('change', (0.0005, 0.05))], Assay(init='coin')))]
 
 Nothing here is specific to one kind of rule.  The parts that plug in:
 
@@ -105,8 +105,7 @@ class Census:
         raise KeyError(f'no soup records {names} under {stage.assay}')
 
     def select(self, pipeline):
-        """Mask of the rules that pass every criterion of a search.Pipeline (a family of
-        studies/moore_families.py, say), read from the recorded values: the verdict
+        """Mask of the rules that pass every criterion of a search.Pipeline, read from the recorded values: the verdict
         pipeline.select would give by running the rules."""
         ok = np.ones(len(self), bool)
         for stage in pipeline.stages:

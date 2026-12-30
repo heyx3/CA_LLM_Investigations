@@ -9,7 +9,7 @@ one CA, then shells around it, each grown by another CA with the inside frozen.
 Every layer is drawn from the pieces of rulesets/extensions.py:
   rule      Totalistic 3D (a rule from CATALOGUE, or a random one), Deposition (the
             run settings of a studies.deposition_shells pick), or a Moore table swept
-            up z as time (drawn from a studies.moore_families pool)
+            up z as time (drawn from a studies.ordered_families pool)
   start     soup, empty (growth from the frozen solid only) or near (lit at the
             frozen solid's surface)
   boundary  wrap, constant empty, constant solid, mirror
@@ -43,7 +43,6 @@ from ca3d.rulesets.extensions import NAMED_3D as CATALOGUE                      
 PAGE = 6                      # samples per sheet
 OUT_ROOT = Path(__file__).resolve().parent.parent / 'out' / 'extensions'
 
-SWEEP_FAMILIES = ('static', 'complex', 'edge', 'erode', 'grow', 'slow', 'frozen', 'glide', 'drift', 'dead')
 DEPOSITION_KEYS = ('radius', 'n_states', 'birth', 'freeze', 'block', 'freeze_radius', 'block_radius')
 
 # linear RGB per shell: core, shell 1, 2, 3
@@ -84,10 +83,8 @@ def draw_layer(rng, core=False, n=16):
         rule = Deposition(**{k: settings[k] for k in DEPOSITION_KEYS if k in settings})
         # a start near the frozen solid is blocked by it (ext1: those shells died at step 1)
         return Layer(rule, Soup(round(settings['p0'] * float(rng.uniform(1, 1.5)), 5)), boundary, Iterate(400))
-    from ca3d.studies import moore_families
-    pools = moore_families.load_pools()
-    family = rng.choice(SWEEP_FAMILIES)
-    table = pools[family][rng.integers(len(pools[family]))]
+    from ca3d.studies import ordered_families
+    table = ordered_families.pick(str(rng.choice(ordered_families.FAMILIES)), rng)
     return Layer(MooreTable(life.format_bank(table)), Soup(round(float(rng.uniform(0.2, 0.6)), 3)), boundary, Sweep())
 
 

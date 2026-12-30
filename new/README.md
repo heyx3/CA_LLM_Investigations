@@ -23,10 +23,13 @@ python -m venv .venv
 .venv/Scripts/python scripts/render_gallery.py --saved                # saved rules -> out/gallery/saved/
 ```
 
-The rule pools come ready in `data/rule_pools.npz`. Rebuilding them (after changing a
-family in `studies/moore_families.py`) first measures every life-like rule into
-`data/bank_census.npz`. That file is not committed; it took about 8 minutes on Billy's
-20-core desktop (other hardware will differ), and is then cached.
+The rule pools come ready in `data/rule_pools.npz`. After changing a family in
+`studies/ordered_families.py`, rebuild them from the results of a wide search (see "A bigger
+rule database") with `python scripts/search_rules.py pools`.
+
+Scenes made with the ten rule families used before (`dead`, `static`, `complex`...) are being
+translated one by one (so far the cityscape). Until then `studies/legacy_scenes.py` rebuilds them from their exact
+rules, and drawing new variants of them raises an error that says so.
 
 ## Layout
 
@@ -77,11 +80,12 @@ specific to one kind of CA is named after it.
 
 | module | what it is |
 | --- | --- |
-| `moore_families.py` | families of 512-entry Moore rules (dead, static, complex, edge, slow, erode, grow, drift, frozen, glide), the pools new rules are drawn from, and each pool table's traits (density, spindly, activity) for drawing within slider limits |
-| `rule_search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, the metrics rules are told apart by, and `Settings`, its judgement calls |
-| `rule_database.py` | choosing which of those rules to keep: an even spread over what each family can do, plus an "unknown" family, to a given size; `Choices` holds its judgement calls |
-| `hierarchy_designs.py` | hierarchical CAs described by Moore families: a `Design` (which family each bank slot draws from, scales, schedule, rotation, coarse start) and an `Instance` (one rule draw of it: exact tables and start seed), and the two conventions for turning seeds into tables and starts |
+| `ordered_families.py` | the five families of 512-entry Moore rules (loop, drift, level, unstable, wacky), tested in that order so that each rule has exactly one; each family's own parameters; and the pools scenes draw from, by family and range of parameters |
+| `rule_search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, tries steered toward rare rules, the metrics rules are told apart by, and `Settings`, its judgement calls |
+| `rule_database.py` | choosing which of those rules to keep: an even spread over the cells of each family's parameters, to a given size, with narrow steps where more rules are wanted (`ordered_families.CELL_STEPS`); `Choices` holds its other judgement calls |
+| `hierarchy_designs.py` | hierarchical CAs described by roles: a `Design` (the role of each bank slot, i.e. the family or part of one it draws from, scales, schedule, rotation, coarse start) and an `Instance` (one rule draw of it: exact tables and start seed), and the two conventions for turning seeds into tables and starts |
 | `cityscape.py` | the reference cityscape (its rule tables and `make`), its `DESIGN`, `draw_banks` for new rule sets in its style, context plans, measured profile, and the bands other hierarchies are judged by |
+| `legacy_scenes.py` | the scenes drawn from the ten older families, kept as exact rules, starts and schedules (`data/legacy_scenes.json`) until each is translated |
 | `hierarchy_kinds.py` | new kinds of hierarchical scene (ziggurats, blooms, caves, helices, pagodas...): a hand-designed role for every layer, hand-built rule tables (`built_table`), a screen for boring draws, and the liked draws (`EXEMPLARS`) |
 | `line_volumes.py` | what the volumes grown from 1D CAs share: the 1D rule and its start (`Sheet`), the random-rule sampler and its screen, and the measures, bands and clustering features cubes are judged by |
 | `double_spacetime.py` | double space-time `Design`s (base rule, rows/columns, mutation, cascade), the survey of random designs, variants, and the designs on the result sheets with the ones picked, by exact settings |
@@ -109,8 +113,8 @@ Scripts: `render_scene.py` and `render_gallery.py` (images; both take saved-rule
 experiments; output to `out/experiments/`),
 `search_rules.py` (search for more rules on every core, choose which to keep, write them as C++
 and report on them; output to `out/rule_search/`),
-`export_rules_cpp.py` (the rule pools, or a database made by `search_rules.py`, and their traits
-as C++ source files, compiled in; output to `out/rule_database/`),
+`export_rules_cpp.py` (a database made by `search_rules.py` and its parameters
+as C++ source files, compiled in; output to `cpp/` beside it),
 `render_boundary_growth.py` (contact sheets of Boundary Growth: varied rules of a family,
 chosen rules, or a parameter sweep; output to `out/boundary_growth/`).
 `search_double_spacetime.py`, `search_triplanar.py` and `blend_octaves.py` run the studies
@@ -134,12 +138,13 @@ layers owns `2**P` rule banks, `rules[context, pattern]`, where `pattern` is the
 the cell (nearest parent = most significant bit). Layer *i* updates when
 `t % period == phase`, with `period = scale` and staggered `phase = log2(period)` so
 no step updates every layer. The cityscape gives the fine layer's 8 contexts rules
-from the families `dead, dead, static, static, static, static, complex, complex`, the
-coarse layers rules from the slow pool, and starts layer 0 from patchy blobs. The
+for the roles `sky, sky, pillars, pillars, pillars, pillars, texture, texture`, the
+coarse layers rules for `territory, territory, district`, and starts layer 0 from patchy blobs. The
 reference cityscape is one such draw, stored as its rule tables
 (`cityscape.REFERENCE_BANKS`); `cityscape.make()` builds it, and
-`cityscape.make(cityscape.draw_banks(plan, seed))` a new city in the same style.
-`studies/hierarchy_designs.py` describes any such hierarchy by its families (a `Design`), and
+`cityscape.make(cityscape.draw_banks(plan, seed))` a new city in the same style. Each role is a
+family and a range of its parameters (`cityscape.ROLES`).
+`studies/hierarchy_designs.py` describes any such hierarchy by its roles (a `Design`), and
 writes down one rule draw of it as an `Instance`, which can be saved.
 
 Rotation turns every rule bank 90 degrees mid-run, changing the direction structures
@@ -155,17 +160,29 @@ database of any size:
 ```bash
 python scripts/search_rules.py search --hours 8      # Ctrl+C stops it early; run again to continue
 python scripts/search_rules.py prune --mb 10         # -> out/rule_search/database.npz and cpp/
-python scripts/search_rules.py report                # coverage maps, sample renders
+python scripts/search_rules.py report                # a sheet of renders per family
+python scripts/search_rules.py pools --count 6000    # the rules scenes draw from -> data/rule_pools.npz
 ```
 
+Chains start from pool rules and from rules made from nothing. A few more on every core start from
+the rules the project used before its first wide search (`data/original_rules.npz`, the
+cityscape's first), each once per run.
+
+Most tries are **steered**, on top of those chains: each changes a rule from one of the kinds
+found least often so far, with the operators that have worked best for its family. A search
+begins by counting what is already in its folder, so keep earlier results there (or copy them in)
+for it to fill the gaps they left, and its starting rules are the pools, so `pools` after a long
+search gives the next one better places to start. Rules that flash the whole lattice on and off are saved, but not steered
+toward. `--set steered=0` searches with the chains alone.
+
 The search saves everything that is not noise (told by an FFT: how far a rule's space-time
-spectrum is from flat). `prune` then judges a shortlist, and the
-rules of today's pools, from new random starts and deals a budget (the size of the C++ `.inl`) evenly over the density,
-spindliness and activity each family can reach; it can be repeated at other sizes without
-searching again. What counts as noise, how much of the budget "unknown" rules get and
+spectrum is from flat). `prune` then shortlists rules from the saved measurements, runs those
+under the definitions in `ordered_families.py`, and deals a budget (the size of the C++ `.inl`)
+over the parameters of each family. It favours large pieces (compactness) and, gently, sparse
+scenes, as the search does; it can be repeated at other sizes without searching again. How much is dealt where and
 every other judgement call is a named setting: see `Settings` in `rule_search.py` and
-`Choices` in `rule_database.py`, and `--set NAME=VALUE`. The pools that scenes draw from
-(`data/rule_pools.npz`) are not touched. Every command adds its timings and counts to
+`Choices` in `rule_database.py`, and `--set NAME=VALUE`. Only `pools` changes the pools that
+scenes draw from (`data/rule_pools.npz`). Every command adds its timings and counts to
 `timing.txt` in the search folder.
 
 ## Searching for interesting rules
@@ -213,7 +230,7 @@ render the first K survivors (1D: space-time image; 2D: space-time volume; 3D: s
 measures every combination (any builder returning a grid or volume, e.g. a cityscape
 with a given context plan); `Table.aggregate('plan')` gives the mean and spread over
 seeds, and `Table.rank(search.Target({...}))` sorts by distance to a reference profile.
-`plan_search` does this over all 45 dead/static/complex splits against the cityscape.
+`plan_search` does this over all 45 sky/pillars/texture splits against the cityscape.
 
 **Coupling** (`influence`): pin a layer, flip one of its cells, count pattern traffic,
 compare uniform and traffic-weighted parent sensitivity, build XOR-coupled banks.
@@ -251,9 +268,9 @@ Saved so far:
 | `b46_s0135678`, `b47_s04567` | life-like rules that are compact, slow and in the complex band: plateaus with towers |
 | `b4_s2347`, `b578_s0134578` | the same family: thin tower fields |
 | `b11_14_s3_11` | the one survivor of the native 3D census |
-| `cityscape_2_4_2`, `cityscape_2_5_1` | the reference cityscape, and a variant with one complex context made static (the plan nearest its profile) |
+| `cityscape_2_4_2`, `cityscape_2_5_1` | the reference cityscape, and a variant with one texture context made pillars (the plan nearest its profile) |
 
-A profile match is necessary, not sufficient: the all-complex plan also matched the
+A profile match is necessary, not sufficient: the all-texture plan also matched the
 cityscape's density, pillars, void and streaks, but renders as a uniform block of
 strands (coherence 1.8 vs 3.4), so it was not kept.
 
@@ -266,8 +283,7 @@ results compare with the recorded ones is in [docs/REPRODUCTION.md](docs/REPRODU
 
 Rule sets drawn from the family pools change whenever the pools are rebuilt, so every
 study that draws them also records them. The pool-drawing experiments write
-`NAME.rulesets.json` and rerun on it with `--rulesets DIR`; `bank_metrics.py`'s city
-studies write `rulesets.json` and rerun on it with `--replay FILE`; `swap_banks.py`
+`NAME.rulesets.json` and rerun on it with `--rulesets DIR`; `swap_banks.py`
 writes `banks.json` and takes it back with `--banks FILE`; and design runs of
 `search_hierarchies.py` keep each rule draw's tables in `designs.json`. A specific case
 worth keeping is written into the code as tables (`cityscape.REFERENCE_BANKS`,
