@@ -61,6 +61,7 @@ knowledge of any analysis.
 | `octaves.py` | octave blending of any volume builders, one per level if wanted: linear, nearest or soft upsampling, explicit weights, a tie-breaking threshold, and hooks on each octave's enlarged field and on the weighted sum |
 | `lwd.py` | Life without Death birth fields, heightfields, ladders, LWD/GoL hybrid |
 | `lattice_gas.py` | 6-channel lattice-gas diffusion-limited aggregation |
+| `larger_than_life.py` | Larger than Life: 2D outer-totalistic rules on large windows (Moore, von Neumann, circle, hexagon, cross, saltire, checkerboard, Gaussian, frame, ring, custom; off centre if wanted) counted by FFT, Generations states, Golly/HROT rule text, and several rules taking turns on a schedule, stacked into a space-time volume |
 | `deposition.py` | box sums, frozen-deposition CA (+ bleed, + separate freezing and blocking boxes, + structured starts on a schedule, containers, obstacles and a non-wrapping cube, + each cell's freeze time, with selection of the solid by freeze time), macro/micro hangar |
 | `boundary_growth.py` | Boundary Growth: one Moore rule in a nearly empty box, fed by permanent solids of several shapes (with an optional pulse), by 3D noise on its walls, or by any boundary of `boundaries.py` |
 | `post_effects.py` | edits to a finished volume, whatever made it: a field thresholded at a density (ties broken by the neighbourhood if asked), despeckling (small solids removed, small voids filled), and box majority, dilate, erode and shell (one radius per axis if wanted); field effects for blends (fade, tilt, blur); all written as text (`'erode radius=1'`) so plans can record them |
@@ -95,6 +96,7 @@ specific to one kind of CA is named after it.
 | `boundary_driven.py` | the rulesets from an empty start, with only their boundary to grow from: named boundary designs, an adapter per ruleset, and measures of how deep the growth reaches |
 | `extension_mixes.py` | extensions with a liked texture as the core and rules that grow from a boundary in the shells, thinned or with damped births so the core shows |
 | `chunk_growth.py` | chunked growth sampled broadly: which rules, starts, orders and chunk sizes do what |
+| `ltl_mixes.py` | Larger than Life space-time volumes with 2-3 rules taking turns: random windows, rules and schedules, the liveliness screen, and the liked mixes (`EXEMPLARS`, by exact settings) |
 | `saved.py` | the catalogue of rules and configurations worth keeping (`data/saved_rules.json`) |
 | `experiments.py` | named experiments, each asking one question, printed beside the numbers recorded earlier |
 | `scenes.py` | named, ready-to-render recipes for every construction, scenes for saved rules, and `hierarchy_scene` for colouring any hierarchy's run |
@@ -129,6 +131,8 @@ and prints the samples you name as entries for `deposition_shells.PICKS`.
 hierarchical scene into `out/hier_kinds/`;
 `survey_boundaries.py` runs the rulesets from an empty start under each boundary
 design (`boundary_driven`) into `out/boundary_driven/`.
+`search_ltl.py` screens random Larger than Life rules and mixes of them taking turns
+(`ltl_mixes`) and draws the passes and some rejects into `out/ltl/`.
 
 ### The hierarchical CA in one paragraph
 

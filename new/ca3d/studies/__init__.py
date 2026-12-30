@@ -30,6 +30,8 @@ of CA is named after it.
   extension_mixes    extensions around liked textures, with shells that grow from a
                      boundary
   chunk_growth       chunked growth sampled over rules, starts, orders and chunk sizes
+  ltl_mixes          Larger than Life with rules taking turns: draws, the screen, and
+                     the liked mixes
   saved              a catalogue of rules and configurations worth keeping
   experiments        named, re-runnable experiments, each asking one question
   scenes             named, ready-to-render recipes for every construction (and saved
