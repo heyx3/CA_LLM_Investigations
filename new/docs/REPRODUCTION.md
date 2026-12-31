@@ -77,7 +77,7 @@ uncertainty:
 ## Deliberate deviations
 
 * Rule pools: the original families have been replaced by five others, and the pools are
-  chosen from a wide search instead of random samples (see `studies/ordered_families.py`).
+  chosen from a wide search instead of random samples (see `moore_search/families.py`).
   Scenes drawn from the older families are kept as exact rules (`studies/legacy_scenes.py`),
   and `run_experiment.py --rulesets data/legacy_rulesets` replays the experiments that
   drew their own.  The reference

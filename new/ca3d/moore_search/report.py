@@ -14,9 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-from ca3d.analysis.dynamics import Assay
-from ca3d.render3D import render, sheets
-from ca3d.studies import ordered_families as of
+from ..analysis.dynamics import Assay
+from ..render3D import render, sheets
+from . import families
 
 COLUMNS, EDGE = 8, 64
 JOBS = 6                                            # each process holds a few hundred MB
@@ -41,10 +41,10 @@ def sweep(values, name):
 
 
 def volume(table, shown, p0):
-    if shown == 'friendly':
-        return of.handover_run(table)[0]
+    if shown == 'friendly':                         # only unstable rules get a start here
+        return families.handover_run(table, *([] if p0 else [families.HANDOVER_RESTLESS]))[0]
     start = {'p0': 0.05} if shown == 'regrowth' else {'p0': p0} if p0 else {'init': 'coin'}
-    return Assay(n=EDGE, steps=EDGE, burn=0, seed=7, **start).run(of.MOORE, table[None], record=True).history[0]
+    return Assay(n=EDGE, steps=EDGE, burn=0, seed=7, **start).run(families.MOORE, table[None], record=True).history[0]
 
 
 def _render(job):
@@ -60,12 +60,12 @@ def write(folder, jobs=None):
     folder = Path(folder)
     with np.load(folder / 'database.npz') as data:
         tables, group, dense = data['tables'], data['family'], data['from dense']
-    _, parameters = of.read_database(folder / 'database.npz')
+    _, parameters = families.read_database(folder / 'database.npz')
     out, rng, work, pages = folder / 'families', np.random.default_rng(0), [], []
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as scratch:
         def entry(family, i, first):
-            rule, values = np.flatnonzero(group == of.FAMILIES.index(family))[i], parameters[family]
+            rule, values = np.flatnonzero(group == families.FAMILIES.index(family))[i], parameters[family]
             path = Path(scratch) / f'{len(work)}.png'
             # half full, unless it only works from another start
             p0 = float(values['density'][i]) if family == 'unstable' else 0.85 if dense[rule] else None
@@ -83,11 +83,11 @@ def write(folder, jobs=None):
                              [entry(family, rng.choice(c), 'density') if len(c) else None for c in cells]))
             for name in values:
                 if name not in ('density', 'compactness'):
-                    rows.append((f'{name}, low to high: {of.PARAMETERS[family][name]}',
+                    rows.append((f'{name}, low to high: {families.PARAMETERS[family][name]}',
                                  [entry(family, i, name) for i in sweep(values, name)]))
             pages.append((family, rows, len(column)))
         with ProcessPoolExecutor(jobs or JOBS) as pool:
             list(pool.map(_render, work))
         for family, rows, count in pages:
-            sheets.labelled_sheet(rows, out / f'{family}.png', f'{family}: {count:,} rules, density left to right.  {of.FAMILY_TOOLTIPS[family]}', thumb=250)
+            sheets.labelled_sheet(rows, out / f'{family}.png', f'{family}: {count:,} rules, density left to right.  {families.FAMILY_TOOLTIPS[family]}', thumb=250)
     print(f'wrote {out}')

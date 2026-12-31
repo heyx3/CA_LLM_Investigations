@@ -9,7 +9,7 @@ one CA, then shells around it, each grown by another CA with the inside frozen.
 Every layer is drawn from the pieces of rulesets/extensions.py:
   rule      Totalistic 3D (a rule from CATALOGUE, or a random one), Deposition (the
             run settings of a studies.deposition_shells pick), or a Moore table swept
-            up z as time (drawn from a studies.ordered_families pool)
+            up z as time (drawn from a moore_search.families pool)
   start     soup, empty (growth from the frozen solid only) or near (lit at the
             frozen solid's surface)
   boundary  wrap, constant empty, constant solid, mirror
@@ -83,8 +83,8 @@ def draw_layer(rng, core=False, n=16):
         rule = Deposition(**{k: settings[k] for k in DEPOSITION_KEYS if k in settings})
         # a start near the frozen solid is blocked by it (ext1: those shells died at step 1)
         return Layer(rule, Soup(round(settings['p0'] * float(rng.uniform(1, 1.5)), 5)), boundary, Iterate(400))
-    from ca3d.studies import ordered_families
-    table = ordered_families.pick(str(rng.choice(ordered_families.FAMILIES)), rng)
+    from ca3d.moore_search import families
+    table = families.pick(str(rng.choice(families.FAMILIES)), rng)
     return Layer(MooreTable(life.format_bank(table)), Soup(round(float(rng.uniform(0.2, 0.6)), 3)), boundary, Sweep())
 
 

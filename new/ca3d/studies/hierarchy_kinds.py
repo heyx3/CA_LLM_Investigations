@@ -1,14 +1,14 @@
 """New kinds of hierarchical scene: hand-designed *roles* for every layer of a
-hierarchy (rulesets/hierarchy.py), each role a rule family.
+hierarchy (rulesets/hierarchy.py), each role a part of a rule family
+(hierarchy_designs.ROLES) or a rule built here.  These were designed with ten older families, whose
+exact rules and renders legacy_scenes.py keeps; EXEMPLARS are draws from those too, stored whole,
+so their rules carry the old names.
 
-Not translated yet: the recipes still name the ten old families, so `draw` refuses to run.  Their
-exact old rules and renders are kept by legacy_scenes.py, and EXEMPLARS rebuild as before.
-
-The cityscape gives every coarse layer the slow family and the fine layer a plan of
-dead / static / complex: the coarse layers lay out still territories, the fine layer
+The cityscape gives every coarse layer rules that barely change and the fine layer a
+plan of sky / pillars / texture: the coarse layers lay out still territories, the fine layer
 fills them.  The kinds here keep what it taught (coarse layers shape the scene; the
-fine layer needs void-makers beside structure-makers; dead banks above activity 0.8
-churn, so dead slots are limited to it) but give the layers other jobs:
+fine layer needs void-makers beside structure-makers; rules that churn
+where they are fed material are kept out of sky) but give the layers other jobs:
 
   rinds     two coarse layers trace the same territories at two resolutions (one
             pattern, block-averaged); the fine layer builds only where they disagree,
@@ -25,8 +25,8 @@ churn, so dead slots are limited to it) but give the layers other jobs:
   strata    one or two clock layers (every cell flips each update) step the fine
             layer through a sequence of phases (fill, clear, peel, thicken, hold,
             texture) inside layer 1's footprints: horizontal beds, floors, eaves
-  woven     the fine plan is mostly drift rules (slanted rods, a different slant in
-            each context) separated by dead territory: hatching, braids
+  woven     the fine plan is mostly rods (drift rules: slanted, a different slant in
+            each context) separated by sky: hatching, braids
   caves     solid rock with chambers strung along shafts: seeds (layer 2) are always
             void, and a clock swells layer 1's void around them and closes it again,
             leaving a lens-shaped chamber each cycle
@@ -55,8 +55,8 @@ churn, so dead slots are limited to it) but give the layers other jobs:
             basketwork texture
   organic   count rules (born with 3 live neighbours, survive with 6) round the
             fronts: rounded mounds, domes, hollow vessels and grottos
-  grammar  every slot of every layer drawn from a role vocabulary (coarse: slow,
-            frozen, glide, grow, erode, drift; fine: at least two void-makers and two
+  grammar  every slot of every layer drawn from a role vocabulary (coarse:
+            territory, fixed, sliding, blocks, wisps, rods; fine: at least two void-makers and two
             structure-makers): the wildcard
 
 Hand-built rules (`built_table`).  Ziggurat, bloom, shear, strata and caves each need a
@@ -113,13 +113,12 @@ lifetime of a ziggurat's territories, the width a bloom reaches, shear's lean, t
 radius of a cave's chamber.
 
 Fine-layer conventions of the kinds built on these rules:
-  * Ground a territory spreads or moves onto has been emptied by the dead contexts.
-    Static and complex banks keep only what they are handed, so they leave it empty;
-    grow and edge (density slider at most 0.5, so not solid) fill it.
-  * A soup over the whole fine layer leaves one-cell vertical threads wherever a dead
+  * Ground a territory spreads or moves onto has been emptied by the sky contexts.
+    Pillars and texture mostly keep what they are handed, so they leave it empty; blocks and
+    froth (dense, but not solid) fill it.
+  * A soup over the whole fine layer leaves one-cell vertical threads wherever a sky
     bank fails to clear it ("hair"), so the fine soup is laid only inside layer 1's
-    start ('inside') and dead banks are calmer (activity at most 0.5; the
-    cityscape-derived limit used elsewhere is 0.8).
+    start ('inside').
 
 A draw (`draw`) is plain data and keeps its exact tables (hierarchy.format_banks), so
 it rebuilds whatever the pools hold later (`build`).  Starts are per layer:
@@ -136,16 +135,16 @@ solid, uncorrelated noise or a frozen extrusion.  Liked draws are kept in EXEMPL
 """
 import numpy as np
 
+from ..moore_search import families
 from ..rulesets import hierarchy, initial
-from . import cityscape, ordered_families
-from .hierarchy_designs import downsample
+from . import cityscape
+from .hierarchy_designs import FAMILY_CODES, ROLES, downsample
 
 N = 144
-DEAD = ('dead', {'activity': (0.0, 0.8)})
 
 
 def plan(scales, layer, fn):
-    """Layer `layer`'s families, one per context: fn({parent layer: bit}) for every
+    """Layer `layer`'s roles, one per context: fn({parent layer: bit}) for every
     combination of its parents' bits (nearest parent most significant)."""
     parents = list(range(layer + 1, len(scales)))
     out = []
@@ -168,18 +167,18 @@ def rinds(rng):
     """Walls along territory edges.  Layers 1 and 2 start from one pattern (blobs, or
     concentric rings) drawn at fine resolution and block-averaged to each layer's
     scale: the two copies agree everywhere except a band along the pattern's edges,
-    where the coarser one rounds differently.  The fine layer builds a wall (static,
-    or edge) where the two bits differ, an inside (dead, complex or erode) where both
+    where the coarser one rounds differently.  The fine layer builds a wall
+    (pillars, or froth) where the two bits differ, an inside (sky, texture or wisps) where both
     are on and nothing where both are off, so walls trace the outlines and the
-    interiors stay open.  Both coarse layers run frozen or slow: frozen keeps the two
-    copies aligned (thin walls); slow lets them drift apart, so the band between them
-    widens or moves and the walls thicken, split or wander with height.  Pool families
-    throughout."""
+    interiors stay open.  Both coarse layers are fixed or territory: fixed keeps the two
+    copies aligned (thin walls); territory lets them drift apart, so the band between them
+    widens or moves and the walls thicken, split or wander with height.  All roles
+    drawn from the pools."""
     scales = _c(rng, [(1, 2, 4), (1, 4, 8), (1, 3, 6), (1, 2, 4, 8)])
-    coarse = [_c(rng, ['frozen', 'slow']) for _ in scales[1:]]
-    inside = _c(rng, [DEAD, DEAD, 'complex', 'erode'])
-    wall = _c(rng, ['static', 'static', 'edge'])
-    plans = [plan(scales, 0, lambda b: wall if b[1] != b[2] else (inside if b[1] else DEAD))]
+    coarse = [_c(rng, ['fixed', 'territory']) for _ in scales[1:]]
+    inside = _c(rng, ['sky', 'sky', 'texture', 'wisps'])
+    wall = _c(rng, ['pillars', 'pillars', 'froth'])
+    plans = [plan(scales, 0, lambda b: wall if b[1] != b[2] else (inside if b[1] else 'sky'))]
     plans += [[f] * hierarchy.n_contexts(i, len(scales)) for i, f in enumerate(coarse, 1)]
     pattern = _c(rng, [['shared', 'blobs', {'scale': 16, 'frac': 0.45}], ['shared', 'blobs', {'scale': 8}],
                        ['shared', 'rings', {'period': int(rng.integers(20, 48)), 'width': int(rng.integers(8, 20))}]])
@@ -232,19 +231,19 @@ def ziggurat(rng):
     run ends before the tops close (flat-topped).  Seed sizes are capped at a third
     of the layer's edge so several fit.
 
-    Layer 2 (slow, from coin flips) does two jobs.  It chooses between two fine
-    materials (static, grow, complex or edge), so pyramids are built of different
-    stuff in different regions.  And in a third of draws, layer 1 runs `hold` where
-    layer 2 is off, so those territories stand as straight-walled blocks among the
-    pyramids.  Dead slots are DEAD (activity at most 0.8)."""
+    Layer 2 (territory, from coin flips) does two jobs.  It chooses between two fine
+    materials (pillars, blocks or froth: texture is too sparse to show the steps), so
+    pyramids are built of different stuff in different regions.  And in a third of draws,
+    layer 1 runs `hold` where layer 2 is off, so those territories stand as straight-walled
+    blocks among the pyramids."""
     scales = _c(rng, [(1, 2, 4), (1, 4, 8), (1, 3, 6), (1, 2, 4, 8), (1, 4, 8, 16)])
     n = len(scales)
     shrink = _shrink(rng)
     stand = _c(rng, [shrink, shrink, 'hold'])
-    material = [_c(rng, ['static', 'static', 'grow', 'complex', 'edge']) for _ in range(2)]
-    plans = [plan(scales, 0, lambda b: material[b[2]] if b[1] else DEAD)]
+    material = [_c(rng, ['pillars', 'pillars', 'blocks', 'blocks', 'froth']) for _ in range(2)]
+    plans = [plan(scales, 0, lambda b: material[b[2]] if b[1] else 'sky')]
     plans.append(plan(scales, 1, lambda b: shrink if b[2] else stand))
-    plans += [['slow'] * hierarchy.n_contexts(i, n) for i in range(2, n)]
+    plans += [['territory'] * hierarchy.n_contexts(i, n) for i in range(2, n)]
     m = N // scales[1]
     size = int(_c(rng, [s for s in (4, 6, 8, 12, 16) if s <= m // 3]))     # seed width, coarse cells
     start = _c(rng, [['own', 'sparse_points', {'p': round(float(rng.uniform(0.3, 1.2)) / size ** 2, 5), 'blob': size}],
@@ -311,22 +310,21 @@ def bloom(rng):
     it is off, layer 1 holds (two draws in three; the third spreads everywhere), so a
     bloom that reaches a blob's edge stops widening there and rises straight: vase
     walls, stepped caps.  Seeds outside the blobs stay as stems.  Inside and outside
-    the blobs the fine layer uses different fills (grow or edge, density slider at
-    most 0.5); outside may also be calm dead (bare stems)."""
+    the blobs the fine layer uses different fills (blocks or froth); outside may
+    also be sky (bare stems)."""
     scales = _c(rng, [(1, 2, 4), (1, 4, 8), (1, 2, 8), (1, 2, 4, 8)])
     n = len(scales)
-    fill = [('grow', {'density': (0.0, 0.5)}), ('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'blocks', 'froth']
     inner = _c(rng, fill)
-    calm = ('dead', {'activity': (0.0, 0.5)})            # leaves fewer one-cell spikes
-    outer = _c(rng, fill + [calm])
-    plans = [plan(scales, 0, lambda b: (inner if b[2] else outer) if b[1] else calm)]
+    outer = _c(rng, fill + ['sky'])
+    plans = [plan(scales, 0, lambda b: (inner if b[2] else outer) if b[1] else 'sky')]
     spread = 'spread-' + _c(rng, SPREADS)
     if spread in ('spread-side', 'spread-corner'):
         spread += '-' + _c(rng, ['N', 'S', 'W', 'E'] if spread == 'spread-side' else ['NW', 'NE', 'SW', 'SE'])
     clip = _c(rng, ['hold', 'hold', spread])          # the last: no clipping
     plans.append(plan(scales, 1, lambda b: spread if b[2] else clip))
     plans.append(['hold'] * hierarchy.n_contexts(2, n))
-    plans += [['slow'] * hierarchy.n_contexts(i, n) for i in range(3, n)]
+    plans += [['territory'] * hierarchy.n_contexts(i, n) for i in range(3, n)]
     m = N // scales[1]
     seeds = int(rng.integers(3, 13))
     spacing = m / np.sqrt(seeds)                         # coarse cells between seeds
@@ -377,20 +375,19 @@ def shear(rng):
     cells (squares or blobs, covering roughly 25-80% of the layer), so several move
     side by side.
 
-    The fine layer: one fill (grow or edge, density slider at most 0.5) in moving
+    The fine layer: one fill (blocks or froth) in moving
     zones and another in standing ones, from a soup only inside layer 1's start;
-    dead slots calm (activity at most 0.5), as for bloom."""
+    sky elsewhere, as for bloom."""
     scales = _c(rng, [(1, 2, 4), (1, 4, 8), (1, 2, 8), (1, 2, 4, 8)])
     n = len(scales)
-    fill = [('grow', {'density': (0.0, 0.5)}), ('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
-    calm = ('dead', {'activity': (0.0, 0.5)})
+    fill = ['blocks', 'blocks', 'froth']
     material = [_c(rng, fill), _c(rng, fill)]
-    plans = [plan(scales, 0, lambda b: material[b[2]] if b[1] else calm)]
+    plans = [plan(scales, 0, lambda b: material[b[2]] if b[1] else 'sky')]
     move = _c(rng, list(MOVE_BITS))
     other = _c(rng, ['hold', 'hold', _c(rng, [m for m in MOVE_BITS if m != move])])
     plans.append(plan(scales, 1, lambda b: move if b[2] else other))
     plans.append(['hold'] * hierarchy.n_contexts(2, n))
-    plans += [['slow'] * hierarchy.n_contexts(i, n) for i in range(3, n)]
+    plans += [['territory'] * hierarchy.n_contexts(i, n) for i in range(3, n)]
     lean = float(rng.uniform(0.2, 0.8))
     periods = _periods(scales)
     periods[1] = int(np.clip(round(scales[1] / lean), 2, 48))
@@ -407,11 +404,11 @@ def shear(rng):
 
 # Strata's phases: one adds (fill: spread cannot start again from nothing after a
 # clear), one removes (clear, or peel with shrink), the rest anything, including pool
-# textures (complex, edge, erode), which work on whatever the fill left.
+# textures (texture, froth, wisps), which work on whatever the fill left.
 PHASE_ADD = ('fill',)
 PHASE_REMOVE = ('clear', 'clear', 'shrink-square', 'shrink-count6')
-PHASE_ANY = PHASE_ADD + PHASE_REMOVE + ('spread-square', 'spread-diamond', 'hold', 'hold', 'complex', 'edge',
-                                        'erode')
+PHASE_ANY = PHASE_ADD + PHASE_REMOVE + ('spread-square', 'spread-diamond', 'hold', 'hold', 'texture', 'froth',
+                                        'wisps')
 
 
 def strata(rng):
@@ -423,7 +420,7 @@ def strata(rng):
     Phases act on whatever the phase before left: fill (solid), clear (void), hold
     (keep the last bed's top surface: a straight extrusion), peel (shrink: the slab
     steps in each step, a pitched or hipped roof over a fill), thicken (spread), or a
-    pool texture (complex, edge, erode) working on the material.  Each draw has one
+    pool texture (texture, froth, wisps) working on the material.  Each draw has one
     fill and at least one remover, so every cycle has a top and a bottom.
 
     Clocks: one clock gives two phases alternating with period `base` (6-24 steps,
@@ -469,30 +466,29 @@ def strata(rng):
 
 
 def woven(rng):
-    """Hatching and braids.  The fine layer's contexts are mostly 'drift' banks (pool
-    rules whose patterns translate, so they draw slanted rods in space-time), each
-    context its own drift table and so its own slant.  One or two contexts are dead
-    (gaps between the hatched regions), and in half the draws one is static or edge
-    (an upright filler).  The coarse layers (slow, frozen or glide, from coin flips)
-    lay out which context holds where, so the volume is a patchwork of regions each
-    hatched at its own angle, the regions moving if the coarse layers glide.  Pool
-    families throughout."""
+    """Hatching and braids.  The fine layer's contexts are mostly 'rods' (pool rules
+    whose patterns translate, so they draw slanted rods in space-time), each context its own
+    table and so its own slant.  One or two contexts are sky (gaps between the hatched
+    regions), and in half the draws one is pillars or froth (an upright filler).  The coarse
+    layers (territory, fixed or sliding, from coin flips) lay out which context holds where,
+    so the volume is a patchwork of regions each hatched at its own angle, the regions
+    moving if the coarse layers slide.  All roles drawn from the pools."""
     scales = _c(rng, [(1, 2, 4, 8), (1, 4, 8), (1, 2, 4)])
     n = len(scales)
     k = hierarchy.n_contexts(0, n)
     void = int(rng.integers(1, max(2, k // 3) + 1))
-    roles = [DEAD] * void + [_c(rng, ['static', 'edge'])] * int(rng.integers(0, 2))
-    roles += ['drift'] * (k - len(roles))
+    roles = ['sky'] * void + [_c(rng, ['pillars', 'froth'])] * int(rng.integers(0, 2))
+    roles += ['rods'] * (k - len(roles))
     roles = [roles[i] for i in rng.permutation(k)]
-    plans = [roles] + [[_c(rng, ['slow', 'frozen', 'glide'])] * hierarchy.n_contexts(i, n) for i in range(1, n)]
+    plans = [roles] + [[_c(rng, ['territory', 'fixed', 'sliding'])] * hierarchy.n_contexts(i, n) for i in range(1, n)]
     starts = [['own', _c(rng, ['blobs', 'uniform']), {}]] + [['coin']] * (n - 1)
     return scales, _periods(scales, _c(rng, [1, 2])), starts, plans
 
 
 def caves(rng):
     """Solid rock with chambers strung along shafts.  Layer 1 is the void: the fine
-    layer clears where it is on and is rock elsewhere (fill, or grow at density
-    slider 0.6 or more: rough walls).
+    layer clears where it is on and is rock elsewhere (fill, or the rock role:
+    rough walls).
 
     Shafts: layer 2 holds 4-15 one-cell seeds (or moves them at 0.1-0.4 fine cells
     per step: leaning shafts), and layer 1 runs fill on a seed, so a seed is void at
@@ -514,7 +510,7 @@ def caves(rng):
     scales = (1, s1, 2 * s1, 16)
     spread = 'spread-' + _c(rng, ['square', 'diamond', 'diamond', 'count2'])
     shrink = 'shrink-' + _c(rng, ['square', 'diamond', 'diamond', 'count6'])
-    rock = _c(rng, ['fill', 'fill', ('grow', {'density': (0.6, 1.0)})])
+    rock = _c(rng, ['fill', 'fill', 'rock'])
     plans = [plan(scales, 0, lambda b: 'clear' if b[1] else rock),
              plan(scales, 1, lambda b: 'fill' if b[2] else (spread if b[3] else shrink))]
     seeds = _c(rng, ['hold', 'hold', _c(rng, list(MOVE_BITS))])
@@ -547,13 +543,12 @@ def helix(rng):
     comes back: in space-time, a column twisting upward round a vertical axis.
 
     The heading comes from a counter.  Two or three clock layers (toggle, scale 16,
-    or 48 over a scale-3 layer 1, started empty) have periods T, 2T (and 4T); the layers are not staggered (the
-    draw's 'stagger': False, so every layer fires on the last step of its period), so
-    the slower clocks flip together with the faster one and their bits count 0, 1, 2,
-    3 (... 7) in binary, each count lasting T steps.  Layer 1 runs HEADINGS[clocks]
-    at count k: E, N, W, S (a square loop) or the eight compass headings (an
-    octagon, its diagonal sides longer by sqrt 2, since a diagonal move is one cell
-    on each axis).
+    or 48 over a scale-3 layer 1, started empty) have periods T, 2T (and 4T); the layers are
+    not staggered (the draw's 'stagger': False, so every layer fires on the last step of
+    its period), so the slower clocks flip together with the faster one and their bits count
+    0, 1, 2, 3 (... 7) in binary, each count lasting T steps.  Layer 1 runs HEADINGS[clocks]
+    at count k: E, N, W, S (a square loop) or the eight compass headings (an octagon, its
+    diagonal sides longer by sqrt 2, since a diagonal move is one cell on each axis).
 
     Sizes (module docstring, Geometry): layer 1 updates every p1 steps and moves s1
     fine cells at each, a lean of s1 / p1 (0.35 to 1 fine cells per step: 1 is 45
@@ -570,8 +565,8 @@ def helix(rng):
     each other), or holds (straight columns among the coils).  As in shear, a
     territory moving out of a zone is cut off at its edge.
 
-    The fine layer: solid (fill, two draws in three) or a fill family (grow or edge,
-    density slider at most 0.5) inside layer 1, clear or calm dead outside, from a
+    The fine layer: solid (fill, two draws in three) or a fill role (blocks or
+    froth) inside layer 1, clear or sky outside, from a
     soup only inside layer 1's start.  With fill and clear the fine layer is layer
     1's record exactly: clean coils.  In a third of draws its material changes with
     the slowest clock instead, so each half turn is built of something else."""
@@ -594,9 +589,9 @@ def helix(rng):
             return move
         return _mirror(move) if other == 'mirror' else 'hold'
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     material = [_c(rng, ['fill', 'fill'] + fill), _c(rng, ['fill'] + fill)]
-    void = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+    void = _c(rng, ['clear', 'clear', 'sky'])
     striped = rng.random() < 1 / 3
     plans = [plan(scales, 0, lambda b: (material[b[n - 1]] if striped else material[0]) if b[1] else void),
              plan(scales, 1, heading)]
@@ -655,14 +650,14 @@ def switchback(rng):
     leaving a zone is cut off at its edge.
 
     Two materials:
-      columns  the fine layer is solid (fill) or a fill family (grow or edge, density
-               slider at most 0.5) inside layer 1 and clear or calm dead outside, from
-               a soup only inside layer 1's start; territories 2-6 coarse cells.
-      tunnels  the reverse: rock everywhere (fill, or grow at density slider 0.6 or
-               more: rough walls), cleared inside layer 1, so the territories are zigzag
-               bores through solid rock (the draw's 'rock': True: shown cut open, with
-               the void cast solid, and screened by its void share, as caves are);
-               territories 1-3 coarse cells, 4-20 of them."""
+      columns  the fine layer is solid (fill) or a fill role (blocks or froth) inside layer
+               1 and clear or sky outside, from a soup only inside layer 1's start;
+               territories 2-6 coarse cells.
+      tunnels  the reverse: rock everywhere (fill, or the rock role: rough walls), cleared
+               inside layer 1, so the territories are zigzag bores through solid rock (the
+               draw's 'rock': True: shown cut open, with the void cast solid, and screened
+               by its void share, as caves are); territories 1-3 coarse cells, 4-20 of
+               them."""
     s1 = int(_c(rng, [2, 3, 4]))
     turning = rng.random() < 0.5
     other = _c(rng, ['same', 'same', 'reverse', 'hold'])
@@ -684,12 +679,12 @@ def switchback(rng):
 
     tunnels = rng.random() < 0.4
     if tunnels:
-        rock = _c(rng, ['fill', 'fill', ('grow', {'density': (0.6, 1.0)})])
+        rock = _c(rng, ['fill', 'fill', 'rock'])
         plans = [plan(scales, 0, lambda b: 'clear' if b[1] else rock)]
     else:
-        fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+        fill = ['blocks', 'froth']
         material = _c(rng, ['fill', 'fill'] + fill)
-        void = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+        void = _c(rng, ['clear', 'clear', 'sky'])
         plans = [plan(scales, 0, lambda b: material if b[1] else void)]
     plans.append(plan(scales, 1, heading))
     if zoned:
@@ -746,11 +741,11 @@ def pagoda(rng):
     read each other's states from before the step, so layer 1 refills only if one of
     its updates falls inside the pulse, and a pulse shorter than p1 can fall between
     them every time (no tiers at all).  The cycle is kept to 20-64 steps, so the run
-    holds two to seven tiers; three clocks are drawn only where 8 * p1 fits that.  A footprint wider than twice the
-    roof's peel keeps a flat top for the next tier to stand on; a narrower part of it
-    closes to a point, and the tier above floats over it.  The roof's rule is diamond
-    in three draws of five (one orthogonal peel per update: smooth stepped hips), else
-    square or count6 (corners go first: more broken steps).
+    holds two to seven tiers; three clocks are drawn only where 8 * p1 fits that.  A
+    footprint wider than twice the roof's peel keeps a flat top for the next tier to stand
+    on; a narrower part of it closes to a point, and the tier above floats over it.  The
+    roof's rule is diamond in three draws of five (one orthogonal peel per update: smooth
+    stepped hips), else square or count6 (corners go first: more broken steps).
 
     Footprints (layer 2, at layer 1's scale) are blobs (scale 3-6 coarse cells,
     covering 25-40%): irregular, some merged, so towers of different sizes and
@@ -759,10 +754,9 @@ def pagoda(rng):
     80-140 steps: each tier narrower than the one below, a tapering tower; else it
     holds (identical tiers).
 
-    The fine layer: solid (fill) or a fill family (grow or edge, density slider at
-    most 0.5), from a soup only inside the footprints' start; clear or calm dead
-    outside.  In a third of draws the walls (pulse on) and roofs (pulse off) are
-    different materials."""
+    The fine layer: solid (fill) or a fill role (blocks or froth), from a soup only inside
+    the footprints' start; clear or sky outside.  In a third of draws the walls (pulse
+    on) and roofs (pulse off) are different materials."""
     s1 = int(_c(rng, [2, 3, 4]))
     lean = float(rng.uniform(0.25, 0.5))
     p1 = max(2, int(round(s1 / lean)))
@@ -776,10 +770,10 @@ def pagoda(rng):
     def pulse(b):
         return all(b[j] for j in range(3, n))
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     walls = _c(rng, ['fill', 'fill'] + fill)
     roofs = _c(rng, ['fill'] + fill) if rng.random() < 1 / 3 else walls
-    void = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+    void = _c(rng, ['clear', 'clear', 'sky'])
     plans = [plan(scales, 0, lambda b: (walls if pulse(b) else roofs) if b[1] else void),
              plan(scales, 1, lambda b: ('fill' if pulse(b) else roof) if b[2] else 'clear'),
              ['shrink-square' if taper else 'hold'] * hierarchy.n_contexts(2, n)]
@@ -837,9 +831,8 @@ def shells(rng):
 
     Seeds (spread): blobs of scale 8-16 fine cells covering 8-20%, so many vases
     stand close together.  Territories (shrink): blobs of scale 12-24 covering
-    35-55%.  The fine layer is solid (fill) or a fill family (grow or edge, density
-    slider at most 0.5) from a soup inside layer 1's start; clear or calm dead
-    outside."""
+    35-55%.  The fine layer is solid (fill) or a fill role (blocks or froth) from a soup
+    inside layer 1's start; clear or sky outside."""
     mode = _c(rng, ['spread', 'spread', 'spread', 'shrink', 'shrink'])
     k = int(_c(rng, [2, 2, 3]))
     s1 = int(_c(rng, [1, 2, 2]))
@@ -849,9 +842,9 @@ def shells(rng):
     def mask():
         return mode + '-' + _c(rng, ['square', 'diamond', 'diamond', 'count2' if mode == 'spread' else 'count6'])
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     wall = _c(rng, ['fill', 'fill'] + fill)
-    hollow = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+    hollow = _c(rng, ['clear', 'clear', 'sky'])
     second = _c(rng, ['fill'] + fill) if rng.random() < 1 / 3 else hollow
 
     def fine(b):
@@ -923,9 +916,8 @@ def terraces(rng):
     blobs when that would be fewer than three squares, since squares are placed at
     random and a few may all miss.
 
-    The fine layer is solid (fill, two draws in three) or a fill family (grow or edge,
-    density slider at most 0.5) from a soup inside layer 1's start; clear or calm
-    dead outside."""
+    The fine layer is solid (fill, two draws in three) or a fill role (blocks or
+    froth) from a soup inside layer 1's start; clear or sky outside."""
     style = _c(rng, ['flights', 'setbacks'])
     s1 = int(_c(rng, [2, 2, 3, 4]))
     if style == 'flights':
@@ -939,9 +931,9 @@ def terraces(rng):
     n = len(scales)
     shrink = _shrink(rng)
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     material = _c(rng, ['fill', 'fill', 'fill', 'fill'] + fill)
-    void = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+    void = _c(rng, ['clear', 'clear', 'sky'])
     plans = [plan(scales, 0, lambda b: material if b[1] else void),
              plan(scales, 1, lambda b: shrink if all(b[j] for j in range(2, n)) else 'hold')]
     plans += [['toggle'] * hierarchy.n_contexts(i, n) for i in range(2, n)]
@@ -997,15 +989,15 @@ def rings(rng):
     Geometry), so neighbouring forms meet around the top; rings are 2-6 fine cells
     thick, which sets C.  Seeds: blobs of scale 8-16 fine cells covering 8-20%, with
     a solid core (the fine layer starts full inside them).  The off-phase material
-    is clear in half the draws, else a fill family (grow or edge, density slider at
-    most 0.5) for textured rings; clocks start full or empty."""
+    is clear in half the draws, else a fill role (blocks or froth) for textured rings;
+    clocks start full or empty."""
     s1 = int(_c(rng, [1, 2, 2]))
     s2 = s1 * int(_c(rng, [1, 1, 2]))
     clock_scale = 16
     scales = (1, s1, s2, clock_scale)
     fast = 'spread-' + _c(rng, ['square', 'diamond', 'diamond'])
     slow = 'spread-' + _c(rng, ['square', 'diamond', 'diamond'])
-    off = _c(rng, ['clear', 'clear', 'clear', ('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})])
+    off = _c(rng, ['clear', 'clear', 'clear', 'blocks', 'froth'])
 
     def fine(b):
         if b[2]:
@@ -1086,10 +1078,9 @@ def truss(rng):
                  whole footprint then: floor slabs Q thick (2-3 steps) every 16-24
                  steps, so the bracing stands between floors
 
-    The fine layer: members solid (fill) or a fill family (grow or edge, density
-    slider at most 0.5); where both moving layers are on (the joints) the same or,
-    in a third of draws, another material; floors solid or the members' material;
-    clear elsewhere."""
+    The fine layer: members solid (fill) or a fill role (blocks or froth); where both moving
+    layers are on (the joints) the same or, in a third of draws, another material; floors
+    solid or the members' material; clear elsewhere."""
     s1 = int(_c(rng, [2, 2, 3, 4]))
     m1 = N // s1
     posts = rng.random() < 0.5
@@ -1106,7 +1097,7 @@ def truss(rng):
             'move-NE': 'move-NW', 'move-NW': 'move-SW', 'move-SW': 'move-SE', 'move-SE': 'move-NE'}[first]
     second = _c(rng, [opposite, opposite, turn])
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     member = _c(rng, ['fill', 'fill'] + fill)
     joint = _c(rng, ['fill'] + fill) if rng.random() < 1 / 3 else member
     floor = _c(rng, ['fill', member])
@@ -1153,7 +1144,7 @@ def basket(rng):
     """Basketwork texture: two families of strands, each square of a coarse
     checkerboard showing one of them, swapped at regular heights so they pass over
     and under each other, over the whole volume.  A sibling of woven (whose slanted
-    rods come from drift families) built from rigid motion instead: layers 1 and 2
+    rods come from drifting rules) built from rigid motion instead: layers 1 and 2
     (the same scale) each run one move rule (move_table) from a regular start, so
     each draws clean parallel strands, slanted planks (from 'stripes' across the
     motion), upright slats (stripes along it, which a move leaves unchanged) or
@@ -1171,8 +1162,7 @@ def basket(rng):
     squares), at 0.3-0.8 fine cells per step (module docstring, Geometry).  Strands
     are 1-2 coarse cells wide every 3-6 cells, from the same lattice in both layers.
     The two families are built of the same material or, in two draws in three,
-    different ones (fill, or a fill family: grow or edge, density slider at most
-    0.5)."""
+    different ones (fill, or a fill role: blocks or froth)."""
     s1 = int(_c(rng, [2, 2, 3, 4]))
     s3 = int(_c(rng, [s for s in (8, 12, 16, 24) if s % s1 == 0]))
     scales = (1, s1, s1, s3, 48)
@@ -1184,7 +1174,7 @@ def basket(rng):
             'move-NE': 'move-NW', 'move-NW': 'move-SW', 'move-SW': 'move-SE', 'move-SE': 'move-NE'}[first]
     second = _c(rng, [turn, turn, opposite])
 
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     mat1 = _c(rng, ['fill', 'fill'] + fill)
     mat2 = _c(rng, ['fill'] + fill) if rng.random() < 2 / 3 else mat1
 
@@ -1253,7 +1243,7 @@ def organic(rng):
                small blobs, the second at 0.4-0.75 of the first's speed; the fine
                layer builds where exactly one is on: round vessels with walls
                thickening upward.
-      grottos  (as caves) rock (fill, or grow at density slider 0.6 or more),
+      grottos  (as caves) rock (fill, or the rock role),
                cleared where layer 1 is on.  Layer 2 holds 4-15 seeds 3 cells wide
                where layer 1 is always on (fill): shafts.  A clock (toggle, period
                12-48 steps, started empty: in phase everywhere, as in caves) makes
@@ -1261,15 +1251,14 @@ def organic(rng):
                each cycle opens a round chamber on every shaft and closes it again,
                radius 2-7 coarse cells.  Shown as rock (the draw's 'rock': True).
 
-    Fine materials elsewhere: solid (fill) or a fill family (grow or edge, density
-    slider at most 0.5), from a soup inside layer 1's start; clear or calm dead
-    outside."""
+    Fine materials elsewhere: solid (fill) or a fill role (blocks or froth), from a soup
+    inside layer 1's start; clear or sky outside."""
     mode = _c(rng, ['mounds', 'domes', 'hollows', 'grottos'])
     s1 = int(_c(rng, [2, 2, 3, 4]))
     m1 = N // s1
-    fill = [('grow', {'density': (0.0, 0.5)}), ('edge', {'density': (0.0, 0.5)})]
+    fill = ['blocks', 'froth']
     material = _c(rng, ['fill', 'fill'] + fill)
-    void = _c(rng, ['clear', 'clear', ('dead', {'activity': (0.0, 0.5)})])
+    void = _c(rng, ['clear', 'clear', 'sky'])
     soup = ['inside', 1, {'p': round(float(rng.uniform(0.1, 0.3)), 3)}]
     extra = {}
 
@@ -1303,7 +1292,7 @@ def organic(rng):
     else:
         clock_scale = 48 if s1 == 3 else 16
         scales = (1, s1, s1, clock_scale)
-        rock = _c(rng, ['fill', 'fill', ('grow', {'density': (0.6, 1.0)})])
+        rock = _c(rng, ['fill', 'fill', 'rock'])
         plans = [plan(scales, 0, lambda b: 'clear' if b[1] else rock),
                  plan(scales, 1, lambda b: 'fill' if b[2] else ('spread-count3' if b[3] else 'shrink-count6')),
                  ['hold'] * 2, ['toggle']]
@@ -1318,21 +1307,21 @@ def organic(rng):
 
 
 
-COARSE_VOCAB = ('slow', 'slow', 'frozen', 'glide', 'grow', 'erode', 'drift')
-FINE_VOID = (DEAD, DEAD, 'erode')
-FINE_BUILD = ('static', 'static', 'grow', 'edge')
-FINE_ANY = (DEAD, 'static', 'complex', 'edge', 'erode', 'grow', 'drift')
+COARSE_VOCAB = ('territory', 'territory', 'fixed', 'sliding', 'blocks', 'wisps', 'rods')
+FINE_VOID = ('sky', 'sky', 'wisps')
+FINE_BUILD = ('pillars', 'pillars', 'blocks', 'froth')
+FINE_ANY = ('sky', 'pillars', 'texture', 'froth', 'wisps', 'blocks', 'rods')
 
 
 def grammar(rng):
     """The wildcard: no designed roles, only constraints on the vocabulary.  Every
-    slot of every coarse layer draws its own family from COARSE_VOCAB (slow twice as
-    often; frozen, glide, grow, erode, drift), so each coarse layer can behave
+    slot of every coarse layer draws its own role from COARSE_VOCAB (territory twice
+    as often; fixed, sliding, blocks, wisps, rods), so each coarse layer can behave
     differently in each context of the layers above it.  The fine plan gets at least
-    two void-makers (dead, erode) and two structure-makers (static, grow, edge), so
+    two void-makers (sky, wisps) and two structure-makers (pillars, blocks, froth), so
     the volume is neither empty nor solid by construction; the remaining fine slots
-    draw from anything.  Coarse starts mix coin flips, blobs and sparse seeds.  Pool
-    families throughout."""
+    draw from anything.  Coarse starts mix coin flips, blobs and sparse seeds.  All
+    roles drawn from the pools."""
     scales = _c(rng, [(1, 2, 4, 8), (1, 2, 4, 8), (1, 3, 9), (1, 4, 16), (1, 2, 4)])
     n = len(scales)
     k = hierarchy.n_contexts(0, n)
@@ -1352,21 +1341,17 @@ KINDS = {f.__name__: f for f in (rinds, ziggurat, bloom, shear, strata, woven, c
 
 # ---------------------------------------------------------------- draws and runs
 
-def _label(entry):
-    return entry if isinstance(entry, str) else entry[0]
-
-
 def draw(kind, rng, pools=None, parameters=None):
     """One draw of `kind` as data: its layout and its exact tables.  A kind may return
     a fifth item, extra keys for the draw ('stagger': False aligns the layers' update
     steps, see `build`)."""
     layout = KINDS[kind](rng)
     scales, periods, starts, plans = layout[:4]
-    banks = [np.stack([built_table(e) if isinstance(e, str) and e.startswith(BUILT)
-                       else ordered_families.draw_plan([e], rng, pools, parameters)[0] for e in p]) for p in plans]
-    labels = [[_label(e) for e in p] for p in plans]
+    banks = [np.stack([built_table(role) if role.startswith(BUILT)
+                       else families.draw_plan([ROLES[role]], rng, pools, parameters)[0] for role in p])
+             for p in plans]
     d = {'kind': kind, 'scales': list(scales), 'periods': list(periods), 'starts': starts,
-         'banks': hierarchy.format_banks(banks, labels), 'ic_seed': int(rng.integers(2 ** 31))}
+         'banks': hierarchy.format_banks(banks, plans), 'ic_seed': int(rng.integers(2 ** 31))}
     return {**d, **(layout[4] if len(layout) > 4 else {})}
 
 
@@ -1448,9 +1433,9 @@ def exemplar(name):
 
 def describe(d):
     """Caption lines: the kind, scales and periods, then each layer's roles."""
-    code = {'dead': 'D', 'static': 'S', 'complex': 'C', 'edge': 'E', 'erode': 'R', 'grow': 'G',
-            'drift': 'X', 'slow': 'w', 'frozen': 'f', 'glide': 'g'}
-    layers = ' | '.join(''.join(code.get(label, 'K') for label, _ in layer) for layer in d['banks'])
+    layers = ' | '.join(''.join('K' if label.startswith(BUILT) else FAMILY_CODES.get(label) or
+                                (label[0].lower() if i else label[0].upper()) for label, _ in layer)
+                        for i, layer in enumerate(d['banks']))
     shrinks = sorted({label for layer in d['banks'] for label, _ in layer if label.startswith(BUILT)})
     starts = ' '.join('coin' if s[0] == 'coin' else f'soup-in-L{s[1]}' if s[0] == 'inside' else s[1]
                       for s in d['starts'])

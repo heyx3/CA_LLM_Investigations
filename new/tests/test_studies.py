@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 
 from ca3d.analysis import dynamics, metrics, search
-from ca3d.rulesets import life, octaves, post_effects, triplanar
+from ca3d.moore_search import families
+from ca3d.rulesets import hierarchy, life, octaves, post_effects, triplanar
 from ca3d.studies import (cityscape, experiments, hierarchy_designs, hierarchy_kinds, legacy_scenes, line_volumes,
-                          octave_mixes, ordered_families, saved, scenes)
+                          octave_mixes, saved, scenes)
 from ca3d.studies import double_spacetime as double_spacetime_study, triplanar as triplanar_study
 
 
@@ -20,9 +21,28 @@ def test_legacy_scenes_rebuild_exactly(name):
     assert legacy_scenes.digest(legacy_scenes.volume(name)) == legacy_scenes.get(name)['sha1']
 
 
-def test_untranslated_scenes_say_so():
-    with pytest.raises(ValueError, match='has not been translated'):
-        hierarchy_kinds.draw('woven', np.random.default_rng(0))
+@pytest.mark.parametrize('kind', list(hierarchy_kinds.KINDS))
+def test_every_kind_draws_from_its_roles(kind):
+    d = hierarchy_kinds.draw(kind, np.random.default_rng(1))
+    pools, parameters = families.load_pools(), families.load_parameters()
+    for layer, tables in zip(d['banks'], hierarchy.parse_banks(d['banks'])):
+        for (role, _), table in zip(layer, tables):
+            if role.startswith(hierarchy_kinds.BUILT):
+                assert np.array_equal(table, hierarchy_kinds.built_table(role))
+                continue
+            family, limits = hierarchy_designs.ROLES[role]
+            at = np.flatnonzero((pools[family] == table).all(axis=1))[0]
+            assert all(low <= parameters[family][p][at] <= high for p, (low, high) in limits.items()), role
+    assert hierarchy_kinds.build(d).run(4).fine.shape == (144, 144, 4) and hierarchy_kinds.describe(d)
+
+
+def test_roles_have_rules_and_do_not_shadow_built_ones():
+    for role, (family, limits) in hierarchy_designs.ROLES.items():
+        assert len(families.allowed(family, limits)) >= 10, role
+        assert not role.startswith(hierarchy_kinds.BUILT)
+    assert set(hierarchy_designs.OLD_FAMILIES.values()) <= set(hierarchy_designs.ROLES)
+    old = hierarchy_designs.Design((1, 2), ('dead', 'static'), ('slow',), roles={'dead': ('dead', {'activity': (0, 0.8)})})
+    assert old.source('dead') == hierarchy_designs.ROLES['sky'] and [len(b) for b in old.draw_banks(1)] == [2, 1]
 
 
 def test_recorded_slow_criteria_match_the_notes():
@@ -85,7 +105,7 @@ def test_cityscape_is_an_instance_of_its_design():
 
 
 def test_every_role_draws_what_it_says():
-    pools, parameters = ordered_families.load_pools(), ordered_families.load_parameters()
+    pools, parameters = families.load_pools(), families.load_parameters()
     design = cityscape.DESIGN
     for layer, (tables, roles) in enumerate(zip(design.draw_banks(5), design.slot_roles())):
         for context, (table, role) in enumerate(zip(tables, roles)):

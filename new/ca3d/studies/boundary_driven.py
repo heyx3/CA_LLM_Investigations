@@ -139,10 +139,10 @@ class Ruleset:
 
 
 def _draw_moore(rng):
-    from . import ordered_families
-    pools = ordered_families.load_pools()
+    from ..moore_search import families
+    pools = families.load_pools()
     while True:
-        family = str(rng.choice(ordered_families.FAMILIES))
+        family = str(rng.choice(families.FAMILIES))
         table = pools[family][rng.integers(len(pools[family]))]
         if table[0] == 0:                       # an empty block stays empty
             return {'family': family, 'rule': life.format_bank(table)}

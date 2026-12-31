@@ -1,6 +1,6 @@
 """Hierarchical CAs described by families: designs, and the concrete CAs drawn from them.
 
-A *design* gives every bank slot a *role*: a family of rules (studies/ordered_families.py), or a
+A *design* gives every bank slot a *role*: a family of rules (moore_search/families.py), or a
 named part of one.  It also has the layer scales, schedule, rotation and starting pattern.  A seed turns it into
 a concrete CA: one table per slot, drawn from the family pools, and the starting
 states.  An *instance* is that concrete CA written down (the design, its exact tables
@@ -12,8 +12,9 @@ and its start seed), so it rebuilds identically even after the pools change.
     inst = Instance.draw(d, 2)                     # the same CA, tables kept
     saved.keep(saved.from_instance('my_city', inst, n=144))
 
-Designs written before the families were replaced name the ten old ones.  Their labels and stored instances still work, but they draw nothing new until they are
-translated (see legacy_scenes.py).
+ROLES are the ones scenes share.  Designs written before the families were replaced name the ten
+old ones: their stored instances rebuild exactly, and new draws take the role that does the same
+job now (OLD_FAMILIES).
 
 The cityscape's design is cityscape.DESIGN; the reference cityscape is one instance of
 it (cityscape.REFERENCE_BANKS, ic_seed 3).
@@ -50,15 +51,55 @@ from pathlib import Path
 
 import numpy as np
 
+from ..moore_search import families
 from ..rulesets import hierarchy, initial
 from ..rulesets.rules import from_hex, to_hex
-from . import ordered_families
 
 CONVENTIONS = ('design', 'cityscape')
 
-# One letter per family in design labels; a role's is its first, in lower case in a coarse layer.
-# After the first line come the old families.
-FAMILY_CODES = {'loop': 'L', 'drift': 'X', 'level': 'V', 'unstable': 'O', 'wacky': 'W',
+# The roles hierarchical scenes give their bank slots: {role: (family, limits)}.  Each does the job
+# of one of the older families (named in brackets), and its limits are where that family's rules
+# measure in the new parameters, then narrowed until the same hierarchy_kinds layouts came out alike.
+# What mattered there:
+#   what sky's neighbours shed must not fly across it as slanted bars and sheets (low 'friendly'),
+#     and texture must be nearly at rest ('settling') for the same reason
+#   blocks and froth must fill the empty ground a territory spreads onto, which takes a high
+#     'regrowth' or 'friendly': many rules that settle at the right density spread too slowly
+#   pillars must come back where sky has cleared them ('regrowth')
+#   rods must be sparse and not too fine, or they fill the volume with noise
+# Studies may tune roles of their own, as cityscape.ROLES does.
+ROLES = {
+    # the fine layer's
+    'sky': ('level', {'density': (0, 0.02), 'friendly': (0, 0.07)}),            # clears everything (dead)
+    'pillars': ('loop', {'blinking': (0, 0.02), 'density': (0.15, 0.75),        # freezes what it is handed (static)
+                         'compactness': (-0.1, 0.1), 'regrowth': (0.25, 1)}),
+    'texture': ('level', {'density': (0.03, 0.22), 'settling': (0.975, 0.999),  # sparse, some moving (complex)
+                          'friendly': (0.1, 0.85)}),
+    'wisps': ('level', {'density': (0.02, 0.12), 'settling': (0.99, 1),         # wears down to a little (erode)
+                        'friendly': (0.05, 0.45)}),
+    'froth': ('level', {'density': (0.4, 0.78), 'settling': (0.5, 0.999),       # fine-grained, never at rest (edge)
+                        'compactness': (-0.15, 0.1), 'friendly': (0.45, 1)}),
+    'blocks': ('loop', {'blinking': (0, 0.05), 'density': (0.4, 0.85),          # fills empty ground, with gaps (grow)
+                        'regrowth': (0.75, 1)}),
+    'rock': ('level', {'density': (0.9, 0.97), 'settling': (0.99, 1)}),         # fills it nearly solid (grow)
+    'rods': ('drift', {'speed': (0.95, 1.45), 'density': (0.15, 0.4),           # slanted strands (drift)
+                       'compactness': (0.1, 0.4)}),
+    # the coarse layers'
+    'territory': ('loop', {'blinking': (0.001, 0.05), 'density': (0.12, 0.88),  # large pieces, flickering edges (slow)
+                           'compactness': (0.25, 0.7)}),
+    'fixed': ('loop', {'blinking': (0, 0.0005), 'density': (0.15, 0.85),        # large pieces, frozen (frozen)
+                       'compactness': (0.25, 0.7)}),
+    'sliding': ('drift', {'speed': (0.95, 1.45), 'density': (0.12, 0.5),        # large pieces that move (glide)
+                          'compactness': (0.33, 0.75)}),
+}
+
+# The role that took over each older family's job
+OLD_FAMILIES = {'dead': 'sky', 'static': 'pillars', 'complex': 'texture', 'edge': 'froth', 'erode': 'wisps',
+                'grow': 'blocks', 'drift': 'rods', 'slow': 'territory', 'frozen': 'fixed', 'glide': 'sliding'}
+
+# One letter per family or role in labels; otherwise it is the role's first, in lower case in a
+# coarse layer.  The last two lines are the old families, which stored draws still name.
+FAMILY_CODES = {'loop': 'L', 'drift': 'X', 'level': 'V', 'unstable': 'O', 'wacky': 'W', 'rods': 'X',
                 'dead': 'D', 'static': 'S', 'complex': 'C', 'edge': 'E', 'erode': 'R',
                 'grow': 'G', 'slow': 'w', 'frozen': 'f', 'glide': 'g'}
 
@@ -140,7 +181,7 @@ class Design:
     coarse_start  'coin' (fair coin flips) or an initial.STARTS pattern, block-averaged
                   to each coarse layer's scale
     roles         {name: (family, limits)}: the roles in the plan and the coarse layers that are
-                  not simply a family, with limits as ordered_families.draw_plan takes them
+                  not simply a family, with limits as families.draw_plan takes them
     convention    how a seed becomes tables and starts: 'design' or 'cityscape'
     """
     scales: tuple
@@ -178,7 +219,8 @@ class Design:
 
     def source(self, role):
         """(family, limits) the rules of a role are drawn from."""
-        return self.roles.get(role, (role, {}))
+        family, limits = self.roles.get(role, (role, {}))
+        return ROLES[OLD_FAMILIES[family]] if family in OLD_FAMILIES else (family, limits)
 
     def role(self, layer, context):
         """The role of the bank in this slot."""
@@ -199,20 +241,20 @@ class Design:
 
     def draw_banks(self, seed, pools=None, parameters=None):
         """Rule draw `seed`: one table per slot from the pool rules of its role, one (contexts, 512) array per layer.  `pools` and `parameters`:
-        ordered_families.load_pools() and load_parameters() unless given."""
+        families.load_pools() and load_parameters() unless given."""
         rng = np.random.default_rng(seed)
         n_layers = len(self.scales)
         plan = [self.source(r) for r in self.plan]
 
         def coarse_layer(i, role):
             n_ctx = hierarchy.n_contexts(i, n_layers)
-            return ordered_families.draw_plan([self.source(role)] * n_ctx, rng, pools, parameters)
+            return families.draw_plan([self.source(role)] * n_ctx, rng, pools, parameters)
 
         if self.convention == 'design':
-            return ([ordered_families.draw_plan(plan, rng, pools, parameters)] +
+            return ([families.draw_plan(plan, rng, pools, parameters)] +
                     [coarse_layer(i, f) for i, f in enumerate(self.coarse, 1)])
         banks = [coarse_layer(i, f) for i, f in enumerate(self.coarse[:1] + self.coarse)]
-        banks[0] = ordered_families.draw_plan(plan, rng, pools, parameters)
+        banks[0] = families.draw_plan(plan, rng, pools, parameters)
         return banks
 
     def start_states(self, ic_seed, n):

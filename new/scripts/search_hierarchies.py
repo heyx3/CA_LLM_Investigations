@@ -1,34 +1,29 @@
 """Search for new hierarchical CAs: sample *designs*, keep the robust ones, render a
 diverse handful for a person to judge.
 
-Not translated yet: the design sampler (FINE_FAMILIES, COARSE_FAMILIES, DEAD_ROLES) still names
-the ten old rule families, so sampling designs does not run until it is rewritten for
-studies/ordered_families.py.  --city-draws does, and so do --show, --keep and RUN:ID:DRAWS
-picks, which rebuild recorded tables.
-
 What earlier work taught, and how this script uses it:
 
 * The cityscape's fine layer does not run one clever rule.  Each of its 8 contexts
-  gets a rule from a behavioural *family* (dead, static, complex), most of them boring
+  gets a rule for one *role* (sky, pillars, texture), most of them boring
   on purpose, and the context plan is the dial that matters (context_plans,
-  plan_search).  Swapping two banks of the same family barely changes the city;
-  swapping banks of different families changes it a lot (scripts/swap_banks.py).
-  So the unit of search here is a **design**: which family each slot draws from, not
+  plan_search).  Swapping two banks of the same role barely changes the city;
+  swapping banks of different roles changes it a lot (scripts/swap_banks.py).
+  So the unit of search here is a **design**: which role each slot has, not
   which table.  A seed then draws the actual tables from the family pools.
 * The coarse layers decide what grows where, and the fine layer's start barely
   matters; starting the coarse layers from a pattern reshapes the city
-  (initial_conditions).  Designs vary the coarse layers' families and starts; the
+  (initial_conditions).  Designs vary the coarse layers' roles and starts; the
   fine layer always starts from blobs.
-* More families widen the vocabulary beyond dead / static / complex: `erode`
-  (material decays slowly: tapering), `grow` (fills from a sparse start: mesas) and
-  `drift` (patterns translate: slanted struts); for the coarse layers, `frozen`
-  (territories that stop changing) and `glide` (compact territories that move:
-  leaning blocks) beside the cityscape's `slow`.
-* Banks of one family still differ.  Dead
-  banks above activity 0.8 do not clear the material neighbouring contexts hand them:
-  they sustain a churning mass that fills the gaps with fine noise.  Most sampled
-  designs limit their dead draws to activity 0.8 or less (DEAD_ROLES); the rest keep the full pool, since the same banks can make
-  thick, organic cliffs.
+* More roles (hierarchy_designs.ROLES) widen the vocabulary beyond those: `wisps`
+  (material wears down: tapering), `blocks` (fill empty ground: mesas), `rods` (patterns
+  translate: slanted struts) and `froth` (fine-grained, never at rest); for the coarse layers,
+  `fixed` (territories that stop changing) and `sliding` (territories that move: leaning
+  blocks) beside `territory`.
+* Banks of one role still differ.  Rules that settle at nothing but have a high 'friendly' do not
+  clear the material neighbouring contexts hand them: they sustain a churning mass that fills
+  the gaps with fine noise.  The sky role excludes them, and most sampled designs use it as it is;
+  the rest draw their sky from all rules that settle at nothing (ANY_SKY), since the same banks
+  can make thick, organic cliffs.
 * Chain wiring severs the coarse layers (wiring_influence) and aligned schedules
   band the volume (schedule_stagger): every design uses all-parents wiring and
   staggered phases.  Designs may slow the coarse layers down, rotate the rules
@@ -69,14 +64,14 @@ data/saved_rules.json), where render_scene.py and render_gallery.py --saved find
     python scripts/search_hierarchies.py --keep round2:h0053@2 terraces --notes "..."
 
 It makes changes much smaller than a design mutation (a fresh start with the rules
-kept, one bank redrawn from its own family, 1-8 table entries flipped) and combines
+kept, one bank redrawn for its own role, 1-8 table entries flipped) and combines
 the liked instances (coarse layers of one under the fine layer of another; another
-coarse start pattern; gliding layer 1).  Variants are kept under LOOSE_BANDS, and
+coarse start pattern; sliding layer 1).  Variants are kept under LOOSE_BANDS, and
 beside each liked instance the most typical member of each of a few clusters of its
 variants is rendered.  Kept instances go to instances.json and can be liked in turn
 ('RUN:NAME').
 
-Design labels read `scales | fine plan | coarse families | options`, one letter per
+Design labels read `scales | fine plan | coarse roles | options`, one letter per
 role (hierarchy_designs.FAMILY_CODES).  The cityscape's design is `1.2.4.8 SSPPPPTT ttd`.
 
 Output (out/hier_search/<tag>/): summary.txt, designs.json (every confirmed design
@@ -108,25 +103,26 @@ from ca3d.analysis.search import Band                                  # noqa: E
 from ca3d.render3D.render import Scene, cut_if_dense                  # noqa: E402
 from ca3d.render3D.sheets import contact_sheet                         # noqa: E402
 from ca3d.rulesets import hierarchy                                    # noqa: E402
-from ca3d.studies import cityscape as city, ordered_families, saved      # noqa: E402
+from ca3d.moore_search import families                                 # noqa: E402
+from ca3d.studies import cityscape as city, saved                      # noqa: E402
 from ca3d.studies.cityscape import BANDS, LOOSE_BANDS, N, failed_bands, measure_record, measure_run  # noqa: E402
-from ca3d.studies.hierarchy_designs import Design, slot_name           # noqa: E402
+from ca3d.studies.hierarchy_designs import ROLES, Design, slot_name    # noqa: E402
 from ca3d.studies.hierarchy_designs import Instance as DrawnInstance   # noqa: E402
 from ca3d.rulesets.rules import flip_bits                              # noqa: E402
 
 OUT_ROOT = ROOT / 'out' / 'hier_search'
 
 
-# ---------------------------------------------------------------- families
+# ---------------------------------------------------------------- roles
 
-FINE_FAMILIES = ('dead', 'static', 'complex', 'edge', 'erode', 'grow', 'drift')
-COARSE_FAMILIES = ('slow', 'frozen', 'glide')
-VOID_MAKERS = ('dead', 'erode')                 # every plan needs one: something to see past
-STRUCTURE_MAKERS = ('static', 'grow', 'drift')  # ... and one: something to see
+FINE_ROLES = ('sky', 'pillars', 'texture', 'froth', 'wisps', 'blocks', 'rods')
+COARSE_ROLES = ('territory', 'fixed', 'sliding')
+VOID_MAKERS = ('sky', 'wisps')                  # every plan needs one: something to see past
+STRUCTURE_MAKERS = ('pillars', 'blocks', 'rods')  # ... and one: something to see
 
 
 def pools_fingerprint(pools):
-    """A short hash of every pool.  Designs name families, not tables, so a design run's
+    """A short hash of every pool.  Designs name roles, not tables, so a design run's
     results hold only for the pools it drew from; designs.json records this to check."""
     h = hashlib.sha1()
     for name in sorted(pools):
@@ -168,13 +164,15 @@ SCALE_SETS = {(1, 2, 4, 8): 5, (1, 2, 4, 8, 16): 2, (1, 2, 4): 1, (1, 4, 16): 1,
 ROTATIONS = {'none': 10, 'every20': 3, 'every40': 2, 'ladder': 5}
 COARSE_STARTS = {'coin': 12, 'blobs': 3, 'rings': 2, 'gradient': 1, 'quadrants': 1,
                  'half_plane': 1}
-COARSE_WEIGHTS = {'slow': 6, 'frozen': 2, 'glide': 2}
+COARSE_WEIGHTS = {'territory': 6, 'fixed': 2, 'sliding': 2}
 SLOWDOWNS = {1: 7, 2: 3}
-# Limits a design may put on its dead slots.  Dead banks above activity 0.8 sustain a churning mass that fills the gaps
-# with fine noise; most designs exclude them, some keep them (their thick, organic
-# cliffs can be worth having on purpose).
-DEAD_ROLES = {'dead': ('dead', {'activity': (0.0, 0.8)})}
-LIMITED_SHARE = 0.8             # share of sampled designs (with a dead slot) that use it
+# Every design carries the roles it draws from, so it stays as it was if ROLES change.  ANY_SKY also
+# has the skies that sustain a churning mass where they are fed, which fills the gaps with fine
+# noise; most designs exclude them, some keep them (their thick, organic cliffs can be worth
+# having on purpose).
+OWN_ROLES = {r: ROLES[r] for r in FINE_ROLES + COARSE_ROLES}
+ANY_SKY = {**OWN_ROLES, 'sky': ('level', {'density': ROLES['sky'][1]['density']})}
+ANY_SKY_SHARE = 0.2             # share of sampled designs (with a sky slot) that use it
 
 def pick(rng, weighted):
     """A key of {value: weight}, drawn in proportion to the weights."""
@@ -184,44 +182,46 @@ def pick(rng, weighted):
 
 
 def random_design(rng):
-    """A design from the prior: family mix drawn per design (so plans range from
-    one dominant family to an even mix), at least one void-maker and one
+    """A design from the prior: role mix drawn per design (so plans range from
+    one dominant role to an even mix), at least one void-maker and one
     structure-maker in the plan."""
     scales = pick(rng, SCALE_SETS)
     n_ctx = 2 ** (len(scales) - 1)
     while True:
-        weights = rng.dirichlet(np.full(len(FINE_FAMILIES), 0.7))
-        plan = tuple(FINE_FAMILIES[k] for k in rng.choice(len(FINE_FAMILIES), n_ctx, p=weights))
+        weights = rng.dirichlet(np.full(len(FINE_ROLES), 0.7))
+        plan = tuple(FINE_ROLES[k] for k in rng.choice(len(FINE_ROLES), n_ctx, p=weights))
         if any(f in plan for f in VOID_MAKERS) and any(f in plan for f in STRUCTURE_MAKERS):
             break
     coarse = tuple(pick(rng, COARSE_WEIGHTS) for _ in scales[1:])
-    roles = DEAD_ROLES if 'dead' in plan and rng.random() < LIMITED_SHARE else {}
+    roles = ANY_SKY if 'sky' in plan and rng.random() < ANY_SKY_SHARE else OWN_ROLES
     return Design(scales, plan, coarse, pick(rng, SLOWDOWNS), pick(rng, ROTATIONS),
                   pick(rng, COARSE_STARTS), roles)
 
 
 def mutate(design, rng):
     """The same design with one thing changed (scales are kept)."""
-    what = rng.choice(['plan', 'plan', 'plan', 'swap', 'coarse', 'slowdown', 'rotation', 'start', 'limits'])
+    design = replace(design, roles={**OWN_ROLES, **design.roles})
+    what = rng.choice(['plan', 'plan', 'plan', 'swap', 'coarse', 'slowdown', 'rotation', 'start', 'sky'])
     if what in ('plan', 'swap'):
         plan = list(design.plan)
         i, j = rng.choice(len(plan), 2, replace=False)
         if what == 'swap':
             plan[i], plan[j] = plan[j], plan[i]
         else:
-            plan[i] = str(rng.choice([f for f in FINE_FAMILIES if f != plan[i]]))
+            plan[i] = str(rng.choice([f for f in FINE_ROLES if f != plan[i]]))
         return replace(design, plan=tuple(plan))
     if what == 'coarse':
         coarse = list(design.coarse)
         i = rng.integers(len(coarse))
-        coarse[i] = str(rng.choice([f for f in COARSE_FAMILIES if f != coarse[i]]))
+        coarse[i] = str(rng.choice([f for f in COARSE_ROLES if f != coarse[i]]))
         return replace(design, coarse=tuple(coarse))
     if what == 'slowdown':
         return replace(design, slowdown=3 - design.slowdown)
     if what == 'rotation':
         return replace(design, rotation=str(rng.choice([r for r in ROTATIONS if r != design.rotation])))
-    if what == 'limits':
-        return replace(design, roles={} if design.roles else DEAD_ROLES)
+    if what == 'sky':
+        other = OWN_ROLES if design.roles['sky'] == ANY_SKY['sky'] else ANY_SKY
+        return replace(design, roles={**design.roles, 'sky': other['sky']})
     return replace(design, coarse_start=str(rng.choice([s for s in COARSE_STARTS if s != design.coarse_start])))
 
 
@@ -250,7 +250,7 @@ _POOLS = {}
 
 
 def init_worker():
-    _POOLS.update(ordered_families.load_pools())
+    _POOLS.update(families.load_pools())
 
 
 def city_design(limits=None):
@@ -355,9 +355,9 @@ def gene_table(designs, ids, confirmed):
     for i, d in zip(ids, designs):
         genes = [('scales', '.'.join(map(str, d.scales))), ('slowdown', d.slowdown),
                  ('rotation', d.rotation), ('coarse start', d.coarse_start)]
-        genes += [('coarse family', f) for f in set(d.coarse)]
+        genes += [('coarse role', f) for f in set(d.coarse)]
         genes += [(f'fine {f} share', f'{round(d.plan.count(f) / len(d.plan) * 4) / 4:.2f}')
-                  for f in FINE_FAMILIES]
+                  for f in FINE_ROLES]
         for g in genes:
             counts[g, 'sampled'] += 1
             counts[g, 'kept'] += i in confirmed
@@ -419,7 +419,7 @@ class Instance(DrawnInstance):
 
     def tweak(self, name, rng, pools):
         """One small change: a fresh starting state with the rules kept, one bank
-        redrawn from its own family (within-family swaps barely moved the cityscape),
+        redrawn for its own role (within-role swaps barely moved the cityscape),
         or 1-8 entries of one bank flipped."""
         what = rng.choice(['start', 'redraw', 'redraw', 'flip', 'flip'])
         if what == 'start':
@@ -433,7 +433,7 @@ class Instance(DrawnInstance):
         banks = [b.copy() for b in self.banks]
         if what == 'redraw':
             pool = pools[family]
-            members = ordered_families.allowed(family, limits)
+            members = families.allowed(family, limits)
             for _ in range(20):
                 k = int(members[rng.integers(len(members))])
                 if not np.array_equal(pool[k], banks[layer][ctx]):
@@ -445,13 +445,13 @@ class Instance(DrawnInstance):
         return self.child(name, f'flip {k} in {slot} {role}', banks=banks)
 
 
-def combinations(picks, pools, rng, glide_draws=2):
+def combinations(picks, rng, slide_draws=2):
     """Every way of combining liked instances:
 
     coarse A + fine B    same scales only: A's coarse layers, schedule, rotation and
                          start decide where things grow, B's fine banks what grows
     A + B's start        A with another coarse start pattern (works across scales)
-    A + gliding L1       A's layer 1 redrawn from the glide family: the lever behind
+    A + sliding L1       A's layer 1 redrawn for the sliding role: the lever behind
                          the leaning structures (h0071)"""
     out = []
 
@@ -460,19 +460,21 @@ def combinations(picks, pools, rng, glide_draws=2):
     for a in picks:
         for b in picks:
             if a is not b and a.design.scales == b.design.scales:
-                design = replace(a.design, plan=b.design.plan)
+                design = replace(a.design, plan=b.design.plan,
+                                 roles={**b.design.roles, **{r: a.design.source(r) for r in a.design.coarse}})
                 add(a, f'coarse {a.name} + fine {b.name}', design=design,
                     banks=[b.banks[0].copy()] + [x.copy() for x in a.banks[1:]],
                     lineage=f'{a.lineage}+{b.lineage}')
         for start in COARSE_STARTS:
             if start != a.design.coarse_start:
                 add(a, f'{a.name} + {start} start', design=replace(a.design, coarse_start=start))
-        if a.design.coarse[0] != 'glide':
-            design = replace(a.design, coarse=('glide',) + a.design.coarse[1:])
-            for _ in range(glide_draws):
+        if a.design.coarse[0] not in ('sliding', 'glide'):
+            design = replace(a.design, coarse=('sliding',) + a.design.coarse[1:],
+                             roles={**a.design.roles, 'sliding': ROLES['sliding']})
+            for _ in range(slide_draws):
                 banks = [x.copy() for x in a.banks]
-                banks[1] = hierarchy.banks_from_pool(pools['glide'], len(banks[1]), rng)
-                add(a, f'{a.name} + gliding L1', design=design, banks=banks)
+                banks[1] = families.draw_plan([ROLES['sliding']] * len(banks[1]), rng)
+                add(a, f'{a.name} + sliding L1', design=design, banks=banks)
     return out
 
 
@@ -533,7 +535,7 @@ def typical_members(names, X, k, rng):
 def change_kind(inst):
     if inst.kind == 'combo':
         return ('coarse+fine' if inst.change.startswith('coarse ') else
-                'gliding L1' if inst.change.endswith('gliding L1') else 'start')
+                'sliding L1' if inst.change.endswith('sliding L1') else 'start')
     word = inst.change.split()[0]
     if word == 'new':
         return 'new start'
@@ -571,7 +573,7 @@ def explore_instances(args, pools):
     rng = np.random.default_rng(args.seed)
     picks = resolve_picks(args.instances, pools)
     tweaks = [p.tweak(f'{p.name}.{k:02d}', rng, pools) for p in picks for k in range(1, args.variants + 1)]
-    combos = combinations(picks, pools, rng)
+    combos = combinations(picks, rng)
     every = picks + tweaks + combos
     by_name = {x.name: x for x in every}
     log(f'instances "{tag}": {len(picks)} liked instances, {len(tweaks)} small changes, '
@@ -726,7 +728,7 @@ def render_city_draw_job(job):
 
 
 def parse_limits(specs):
-    """['dead:activity:0:0.8', ...] -> {'dead': {'activity': (0.0, 0.8)}}."""
+    """['sky:friendly:0:0.05', ...] -> {'sky': {'friendly': (0.0, 0.05)}}."""
     out = {}
     for spec in specs or ():
         family, trait, lo, hi = spec.split(':')
@@ -735,7 +737,7 @@ def parse_limits(specs):
 
 
 def city_draws(args, pools):
-    """The cityscape's design (plan 2/4/2, slow coarse layers) at rule draws 1..N from
+    """The cityscape's design (plan 2/4/2) at rule draws 1..N from
     the current pools: every draw measured and checked against the BANDS, the first
     --top rendered beside the reference cityscape.  draws.json keeps each draw's tables
     with its measures, for relating what the banks measure to how a city comes out."""
@@ -758,7 +760,7 @@ def city_draws(args, pools):
     inside = [r for r in rows if not r['failed']]
     cols = ['draw', 'failed', 'density', 'pillars', 'void', 'coherence', 'change', 'context_info',
             'tilt', 'macro']
-    lines = [f'cityscape design (plan 2/4/2, slow coarse layers), n = steps = {N}, '
+    lines = [f'cityscape design (plan 2/4/2), n = steps = {N}, '
              f'pools {pools_fingerprint(pools)}',
              f'{len(inside)} of {len(rows)} rule draws inside the bands {BANDS}',
              search.Table([{'draw': 'reference', 'failed': ' '.join(failed_bands(reference)),
@@ -823,7 +825,7 @@ def main():
     if (args.around or args.show) and not args.source:
         p.error('--around and --show need --from')
 
-    pools = ordered_families.load_pools()
+    pools = families.load_pools()
     if args.show:
         return show(args, pools)
     if args.city_draws:

@@ -7,10 +7,10 @@ Every process ("core") runs its own set of chains:
              extra chains start from the project's ORIGINALS instead, each of them once
   step       change the current rule with a random operator (OPERATORS), run the result
              from a random start nobody has used before, and move there if it still
-             belongs to the chain's family (ordered_families.py) and is not mere noise
+             belongs to the chain's family (families.py) and is not mere noise
   coverage   a move toward a part of the family this core has already visited often is
              made less often, so chains spread out instead of settling where rules are
-             common (see `Core.accept`).  The parts are ordered_families.cells, whose uneven
+             common (see `Core.accept`).  The parts are families.cells, whose uneven
              steps send more of the search to compact and to sparse rules
 
 On top of the chains, most tries are steered toward what has rarely been found (`Archive`):
@@ -24,7 +24,7 @@ On top of the chains, most tries are steered toward what has rarely been found (
 
 Every rule measured is saved, whether or not its chain moved there: a failed step in one
 family is often a member of another.  Only the plainest noise is dropped (`pattern_score`).
-Choosing what to keep is a separate job (rule_database.py), which can be repeated without searching again.
+Choosing what to keep is a separate job (database.py), which can be repeated without searching again.
 
 Cores share nothing but the folder they write to.  Each has its own random stream and
 starts its chains from different families, and each run in the same folder gets new
@@ -50,7 +50,7 @@ from scipy import fft
 from ..analysis import metrics
 from ..analysis.dynamics import Assay, Trial
 from ..rulesets import life
-from . import ordered_families as of
+from . import families
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ def _flip_orbits(table, rng, mate):
 
 def _shift_blend(table, rng, mate):
     take = rng.random(512) < rng.uniform(0.1, 0.5)
-    return np.where(take, of.SHIFT_RULES[rng.integers(8)], table)
+    return np.where(take, families.SHIFT_RULES[rng.integers(8)], table)
 
 
 # The pairs of opposite neighbours (bits of the index): a line through the cell each way
@@ -315,7 +315,7 @@ def measure(tables, seed):
     spindly, settled, pattern = [], [], []
     for name, assay in STARTS.items():
         kept = {} if name == 'small' else {'record_from': assay.steps - FRAMES}
-        trial = Trial(of.MOORE, tables, replace(assay, seed=seed, **kept))
+        trial = Trial(families.MOORE, tables, replace(assay, seed=seed, **kept))
         if name != 'small':
             history, final = trial.history, trial.trajectory.final
             values[:, M[f'density {name}']] = final.mean(axis=(1, 2))
@@ -325,7 +325,7 @@ def measure(tables, seed):
             settled.append((final.astype(bool) | history[..., -1]).mean(axis=(1, 2)))
         if name == 'half':
             found = _patterns(final, history)
-            score, dy, dx = of.motion(history)
+            score, dy, dx = families.motion(history)
             still = np.clip(score, 0, 1)
             found |= {'drift': score, 'moves down': dy * still, 'moves right': dx * still,
                       'change': trial.trajectory.change, 'compactness': metrics.compactness(final, dims=2)}
@@ -367,25 +367,27 @@ def is_goal(values, settings=Settings()):
 
 
 def guess(values):
-    """(family, parameters) as ordered_families.judge gives them, guessed from the saved
-    METRICS.  'friendly' is guessed from how much stays active in a soup, and unstable's 'density'
+    """(family, parameters) as families.judge gives them, guessed from the saved
+    METRICS.  'friendly' is guessed from how much stays active in a soup (its square root for level: a
+    fit to 22,000 judged rules, rank correlation 0.87), and unstable's 'density'
     from how much of a sparse start is left (a fit to 1,700 judged rules, correlation 0.55)."""
     v = {k: values[:, i].astype(np.float32) for k, i in M.items()}
     dense, half, sparse, change = v['density dense'], v['density half'], v['density sparse'], v['change']
     steady = (change < 0.01) | ((v['match 2'] > 0.9) & (v['match 2'] - v['match 1'] > 0.1))
     densities = np.stack([dense, half, sparse])
-    family = of.first_family(steady & of._within(half, of.SETTLED), v['drift'], half, densities, dense)
+    family = families.first_family(steady & families._within(half, families.SETTLED), v['drift'], half, densities, dense)
     # the saved displacements are weighted by the score, and were whole sixths of a cell
     score = np.maximum(np.clip(v['drift'], 0, 1), 1e-3)
     down, right = (np.rint(v[k] / score * 6) / 6 for k in ('moves down', 'moves right'))
     found = {'blinking': np.clip(change / np.maximum(half + change / 2, 1e-6), 0, 1),
-             'density': np.select([family == of.FAMILIES.index('level'), family == of.FAMILIES.index('unstable')],
+             'density': np.select([family == families.FAMILIES.index('level'), family == families.FAMILIES.index('unstable')],
                                   [densities.mean(axis=0), 0.52 - 0.26 * sparse / np.maximum(sparse + half, 1e-6)], half),
-             'compactness': of.relative_compactness(v['compactness'], half),
-             'heading': of.heading(down, right), 'speed': np.hypot(down, right), 'settling': 1 - change, 'friendly': v['settled'],
+             'compactness': families.relative_compactness(v['compactness'], half),
+             'heading': families.heading(down, right), 'speed': np.hypot(down, right), 'settling': 1 - change,
+             'friendly': np.where(family == families.FAMILIES.index('level'), np.sqrt(v['settled']), v['settled']),
              'regrowth': sparse}
-    has = np.array([[p in of.PARAMETERS[f] for p in of.ALL_PARAMETERS] for f in of.FAMILIES])[family]
-    return family, np.where(has, np.column_stack([found[p] for p in of.ALL_PARAMETERS]), np.nan).astype(np.float32)
+    has = np.array([[p in families.PARAMETERS[f] for p in families.ALL_PARAMETERS] for f in families.FAMILIES])[family]
+    return family, np.where(has, np.column_stack([found[p] for p in families.ALL_PARAMETERS]), np.nan).astype(np.float32)
 
 
 # ---------------------------------------------------------------- steering toward rare rules
@@ -400,14 +402,14 @@ class Archive:
 
     def __init__(self, known):
         self.counts = dict(zip(known['cell'].tolist(), known['count'].tolist()))
-        self.rules = [{} for _ in of.FAMILIES]          # per family: cell -> up to KEPT tables
+        self.rules = [{} for _ in families.FAMILIES]          # per family: cell -> up to KEPT tables
         self.starts = {}                                # cell -> tries begun there
         for cell, family, table in zip(known['rule cell'].tolist(), known['rule family'],
                                        np.unpackbits(known['tables'], axis=1, count=512)):
             self.rules[family].setdefault(cell, []).append(table)
         # per family and operator: tries, and successes, a rule counting 1 / (rules already in its
         # cell + 1).  They begin equal, as if each had been tried 10 times
-        self.tried = np.full((len(of.FAMILIES), len(OPERATORS)), 10.0)
+        self.tried = np.full((len(families.FAMILIES), len(OPERATORS)), 10.0)
         self.success = np.full_like(self.tried, 0.5)
 
     def count(self, cell):
@@ -425,9 +427,9 @@ class Archive:
         """`n` (table, family) to start from.  A family is picked by how many cells it has, but for
         a share `equal` of the picks, where all are as likely.  Within it, a cell is picked in
         proportion to 1 / (rules found there + tries begun there)."""
-        families = [f for f, cells in enumerate(self.rules) if cells]
-        size = np.array([len(self.rules[f]) for f in families], float)
-        chosen, out = rng.choice(families, n, p=equal / len(families) + (1 - equal) * size / size.sum()), []
+        begun = [f for f, cells in enumerate(self.rules) if cells]
+        size = np.array([len(self.rules[f]) for f in begun], float)
+        chosen, out = rng.choice(begun, n, p=equal / len(begun) + (1 - equal) * size / size.sum()), []
         for f in np.unique(chosen):
             cells = list(self.rules[f])
             odds = 1 / np.array([self.count(c) + self.starts.get(c, 0) for c in cells], float)
@@ -445,14 +447,14 @@ class Archive:
 
 def _placed(path):
     """(cell, family, bit-packed table) of each rule in a file that is worth steering toward."""
-    values_of, names_of = ('metrics', 'metric_names') if path == of.POOLS else ('values', 'metrics')
+    values_of, names_of = ('metrics', 'metric_names') if path == families.POOLS else ('values', 'metrics')
     with np.load(path) as data:
         if tuple(data[names_of]) != METRICS:
             raise ValueError(f'{path} was saved with other metrics: search again, in a new folder')
         values, tables = data[values_of].astype(np.float32), data['tables']
     family, parameters = guess(values)
     goal = is_goal(values)
-    return of.cells(family, parameters)[goal], family[goal], tables[goal]
+    return families.cells(family, parameters)[goal], family[goal], tables[goal]
 
 
 def _tally(paths):
@@ -464,7 +466,7 @@ def explored(folder, jobs=1):
     and earlier finds in `folder` have in it; and {'rule cell', 'rule family', 'tables'}, the pools'
     rules, to start from.  (Not the finds: they were run only once, and half of those that look
     rare are flukes that land elsewhere when run again.)"""
-    paths = [of.POOLS] + shards(folder)
+    paths = [families.POOLS] + shards(folder)
     groups = [paths[i::jobs] for i in range(min(jobs, len(paths)))]
     if len(groups) == 1:
         tallies = [_tally(paths)]
@@ -473,7 +475,7 @@ def explored(folder, jobs=1):
             tallies = list(pool.map(_tally, groups))
     cell, at = np.unique(np.concatenate([c for c, _ in tallies]), return_inverse=True)
     count = np.bincount(at, np.concatenate([n for _, n in tallies])).astype(np.int64)
-    rule_cell, rule_family, tables = _placed(of.POOLS)
+    rule_cell, rule_family, tables = _placed(families.POOLS)
     return {'cell': cell, 'count': count, 'rule cell': rule_cell, 'rule family': rule_family, 'tables': tables}
 
 
@@ -498,8 +500,8 @@ class Core:
         self.settings, self.width = settings, width
         self.archive = Archive(known) if known is not None and settings.steered else None
         self.rng = np.random.default_rng(seed)
-        self.pools = of.load_pools() if pools is None else pools
-        self.families = [of.FAMILIES.index(f) for f in self.pools]      # those chains can start from
+        self.pools = families.load_pools() if pools is None else pools
+        self.families = [families.FAMILIES.index(f) for f in self.pools]      # those chains can start from
         self.finds = {}                 # family -> this core's recent rules, to mix with
         self.visits = {}                # cell -> how many rules were found there
         self.next_family = index        # cores begin with different families
@@ -512,7 +514,7 @@ class Core:
         self.rows = []
         self.by_source = np.zeros((len(SOURCES) + 1, len(OUTCOMES)), np.int64)      # last: all steered tries
         self.rare = np.zeros((2, 2), np.int64)      # chains, steered: tries, and rules in RARE cells
-        self.by_group = np.zeros(len(of.FAMILIES), np.int64)    # saved rules
+        self.by_group = np.zeros(len(families.FAMILIES), np.int64)    # saved rules
         self.seconds = dict.fromkeys(('making', 'running', 'sorting', 'saving'), 0.0)
 
     def _begin(self, i):
@@ -526,7 +528,7 @@ class Core:
             family = self.families[self.next_family % len(self.families)]
             self.next_family += 1
             self.group[i] = family
-            pool = self.pools[of.FAMILIES[family]]
+            pool = self.pools[families.FAMILIES[family]]
             return pool[self.rng.integers(len(pool))], 0
         self.group[i] = -1
         k = self.rng.integers(len(GENERATORS))
@@ -537,7 +539,7 @@ class Core:
         own = self.finds.get(group, [])
         if group not in self.families or (own and self.rng.random() < 0.5):
             return own[self.rng.integers(len(own))]
-        pool = self.pools[of.FAMILIES[group]]
+        pool = self.pools[families.FAMILIES[group]]
         return pool[self.rng.integers(len(pool))]
 
     def _change(self, table, family, odds=_ODDS):
@@ -552,7 +554,7 @@ class Core:
         if self.archive is None:
             return [], []
         begun = self.archive.pick(self.settings.steered, self.settings.family_share, self.rng)
-        odds = [self.archive.odds(f, self.settings.usual_odds) for f in range(len(of.FAMILIES))]
+        odds = [self.archive.odds(f, self.settings.usual_odds) for f in range(len(families.FAMILIES))]
         return [self._change(t, f, odds[f]) for t, f in begun], [f for _, f in begun]
 
     def _remember(self, tables, values, family, cells, source, begun):
@@ -588,8 +590,8 @@ class Core:
         values = measure(tables, seed=int(self.rng.integers(2, 2 ** 31)))
         t2 = time.perf_counter()
         family, parameters = guess(values)
-        cells = of.cells(family, parameters)
-        wacky = family == of.FAMILIES.index('wacky')
+        cells = families.cells(family, parameters)
+        wacky = family == families.FAMILIES.index('wacky')
         static = is_noise(values, self.settings.wander_below)
         moved = np.zeros(tried, bool)
         for i in range(self.width):
@@ -623,7 +625,7 @@ class Core:
         way = np.where(np.arange(tried) < self.width, source, len(SOURCES))
         np.add.at(self.by_source, way, np.column_stack([np.ones(tried, bool), moved, ~wacky & ~noise, noise,
                                                           is_blank(values, self.settings)]))
-        self.by_group += np.bincount(family[keep], minlength=len(of.FAMILIES))
+        self.by_group += np.bincount(family[keep], minlength=len(families.FAMILIES))
         for part, spent in (('making', t1 - t0), ('running', t2 - t1), ('sorting', time.perf_counter() - t2)):
             self.seconds[part] += spent
         return tried
@@ -721,7 +723,7 @@ def summary(cores, began):
              'milliseconds of one core per rule: ' + ', '.join(
                  f'{part} {1000 * sum(c["seconds"][part] for c in cores) / tried:.1f}' for part in cores[0]['seconds']),
              f'chains started: {sum(c["chains"] for c in cores):,}',
-             'found: ' + ', '.join(f'{g} {n:,}' for g, n in zip(of.FAMILIES, sum(c['group'] for c in cores)))]
+             'found: ' + ', '.join(f'{g} {n:,}' for g, n in zip(families.FAMILIES, sum(c['group'] for c in cores)))]
     table = sum(c['source'] for c in cores)
     lines.append(f'{"source":26}' + ''.join(f'{o:>12}' for o in OUTCOMES))
     for name, row in list(zip(SOURCES + ('(all steered)',), table)) + [('all', table.sum(axis=0))]:

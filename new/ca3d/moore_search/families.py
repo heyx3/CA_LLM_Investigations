@@ -1,4 +1,4 @@
-"""Five Moore rule families judged in order, each with its own parameters.
+"""Five families of Moore rules, each with its own parameters, and the pools of rules sorted into them.
 
 Every rule belongs to the first family whose test it passes, from specific to general:
 
@@ -27,14 +27,17 @@ Members of a family differ in its PARAMETERS:
   friendly     how much stays active in the handover test, where neighbouring buildings
                keep feeding material in: a lattice starts as the settled pattern of
                HANDOVER_MATERIAL, five blocks ("buildings") keep running that rule, and the
-               rule under test takes over the rest ("streets")
+               rule under test takes over the rest ("streets").  For level it is the mean of that and
+               the share of the streets swept over at any time, between buildings that never rest:
+               otherwise a rule that clears its ground yet lets thin bars fly across it, which are
+               large in a scene, would score like one where nothing leaves the buildings
 
 Which way along its heading a drift rule moves is not a parameter: any rule can be turned or
 mirrored (rulesets/life.py, transform_moore_rules) to go another way.  That never changes the
 heading.
 
 Pools.  data/rule_pools.npz holds a few thousand rules of every family with their parameters, a
-database chosen by rule_database.py from the rules the wide search found (rule_search.py).
+database chosen by database.py from the rules the wide search found (search.py).
 Scenes draw from it by family and by range of parameters, in the units above:
 
     draw_plan(['wacky', ('level', {'density': (0, 0.05)}), ('drift', {'heading': (0, 0)})], rng)
@@ -76,6 +79,7 @@ _DENSITY = ' share of cells which stay alive once things have settled.'
 _COMPACTNESS = ('Size of the objects this rule creates; low values correspond to a noisy/textural output '
                 'and large ones to a structured output.')
 _FRIENDLY = 'How active the rule is when fed lots of new material from its border.'
+_FRIENDLY_LEVEL = 'How active the rule is, and how far that activity reaches, when fed lots of new material from its border.'
 _SETTLING = 'How fully this rule comes to rest, as the share of cells that stay the same each tick in the long run: '\
             '1 is completely at rest, 0 is every cell changing on every tick.'
 PARAMETERS = {
@@ -95,7 +99,7 @@ PARAMETERS = {
         'density': 'Usual' + _DENSITY,
         'settling': _SETTLING,
         'compactness': _COMPACTNESS,
-        'friendly': _FRIENDLY},
+        'friendly': _FRIENDLY_LEVEL},
     'unstable': {
         'friendly': _FRIENDLY,
         'density': 'The starting density at which this rule is most stable. Much denser or sparser scenes tend to die out.',
@@ -107,7 +111,7 @@ PARAMETERS = {
 }
 FAMILIES = tuple(PARAMETERS)
 ALL_PARAMETERS = tuple(dict.fromkeys(p for names in PARAMETERS.values() for p in names))
-VERSION = 5                     # bump after changing how something is measured
+VERSION = 6                     # bump after changing how something is measured
 
 STEPS, CYCLE = 100, 12          # run length; a loop repeats after CYCLE steps, so in 1, 2, 3, 4, 6 or 12
 STARTS = {'dense': Assay(n=96, steps=STEPS, p0=0.85), 'half': Assay(n=96, steps=STEPS, init='coin'),
@@ -125,6 +129,9 @@ IDEAL_STARTS = tuple(i / 10 for i in range(1, 10))      # unstable: starting den
 # The handover test.  The material is one of the reference cityscape's fine banks: its frozen
 # pattern has no isolated cells and is about 0.66 dense.
 HANDOVER_MATERIAL = 'B24/S1234568 ^14,140,214,495'
+# ... and one that never rests, about 0.6 dense, so that it sheds all the time.  Of 17 materials tried
+# it was one of two that best set off the rules known to let bars fly across them.
+HANDOVER_RESTLESS = '00000af00000a0f0afffffa50afff5af5aa00a00000000a0f5fffff5f5f5fffff50f5fa5a5aff0ff0faf550f55f05f5f05af055a0f555a5f5055ff5afaffaaa5'
 HANDOVER_N, HANDOVER_STEPS = 96, 64
 HANDOVER_FROM = 32              # activity counts from this step on
 HANDOVER_BLOCK = 8              # the layout is in blocks of 8 x 8 cells
@@ -161,6 +168,7 @@ def cell_bounds(family, name, values):
 def recipe():
     """The definitions as text, saved with results so that stale ones are noticed."""
     names = {f: tuple(p) for f, p in PARAMETERS.items()}
+    # (the wording is older than the module's name; changing it would discard every saved judgement)
     return (f'ordered families v{VERSION}: {names}; {STARTS}; cycle {CYCLE}, repeats {REPEATS}, '
             f'settled {SETTLED}, moves {MOVES}, drifting {DRIFTING}, agrees {AGREES}, empty {EMPTY}')
 
@@ -222,15 +230,15 @@ def handover_layout():
     return np.kron(blocks, np.ones((HANDOVER_BLOCK, HANDOVER_BLOCK), bool))
 
 
-@functools.lru_cache(maxsize=1)
-def _handover_start():
-    material = life.parse_bank(HANDOVER_MATERIAL)
+@functools.lru_cache(maxsize=2)
+def _handover_start(material):
+    material = life.parse_bank(material)
     return Assay(n=HANDOVER_N, p0=0.85, steps=45, burn=40).run(MOORE, material[None]).final[0], material
 
 
-def _handover(tables):
+def _handover(tables, material=HANDOVER_MATERIAL):
     """The (B, n, n) lattices of the handover test, before each of its steps."""
-    state, material = _handover_start()
+    state, material = _handover_start(material)
     buildings, row = handover_layout(), np.arange(len(tables))[:, None, None]
     state = np.broadcast_to(state, (len(tables),) + state.shape)
     for _ in range(HANDOVER_STEPS):
@@ -239,9 +247,9 @@ def _handover(tables):
         state = np.where(buildings, material[code], tables[row, code])
 
 
-def handover_run(table):
+def handover_run(table, material=HANDOVER_MATERIAL):
     """(n, n, HANDOVER_STEPS) bool record of one table's handover test, and the street mask."""
-    return time_last(np.array([s[0] for s in _handover(np.asarray(table)[None])], bool)), ~handover_layout()
+    return time_last(np.array([s[0] for s in _handover(np.asarray(table)[None], material)], bool)), ~handover_layout()
 
 
 def friendly(tables):
@@ -252,6 +260,15 @@ def friendly(tables):
             active = active + ((state | before) & streets).sum(axis=(1, 2))
         before = state
     return active / ((HANDOVER_STEPS - HANDOVER_FROM) * streets.sum())
+
+
+def swept(tables):
+    """(B,) share of the streets alive at any time from HANDOVER_FROM on, between restless buildings."""
+    streets, touched = ~handover_layout(), False
+    for t, state in enumerate(_handover(tables, HANDOVER_RESTLESS)):
+        if t >= HANDOVER_FROM:
+            touched = touched | (state > 0)
+    return (touched & streets).sum(axis=(1, 2)) / streets.sum()
 
 
 def ideal_density(tables, seed=1):
@@ -296,6 +313,9 @@ def judge(packed, seed=1):
     handed = has[:, ALL_PARAMETERS.index('friendly')]
     if handed.any():
         values['friendly'][handed] = friendly(tables[handed])
+    level = family == FAMILIES.index('level')
+    if level.any():
+        values['friendly'][level] = (values['friendly'][level] + swept(tables[level])) / 2
     unstable = family == FAMILIES.index('unstable')
     if unstable.any():
         values['density'][unstable] = ideal_density(tables[unstable], seed)
@@ -322,7 +342,7 @@ def cells(family, parameters):
 
 def read_database(path):
     """({family: (N, 512) tables}, {family: {parameter: (N,) values}}) of a file written by
-    rule_database.save."""
+    database.save."""
     with np.load(path) as data:
         if 'parameter_names' not in data.files:
             raise ValueError(f'{path} was made with the old rule families')
@@ -350,8 +370,8 @@ def load_parameters():
 
 def check_family(family):
     if family not in PARAMETERS:
-        raise ValueError(f'{family!r} is not a rule family ({", ".join(FAMILIES)}).  If a scene asked for it, that '
-                         'scene has not been translated from the old families yet: legacy_scenes.py has its rules')
+        raise ValueError(f'{family!r} is not a rule family ({", ".join(FAMILIES)}); hierarchy_designs.OLD_FAMILIES '
+                         'has the role that replaced each of the older ones')
 
 
 def allowed(family, limits, parameters=None):

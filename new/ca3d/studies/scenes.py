@@ -26,12 +26,13 @@ from dataclasses import replace
 import numpy as np
 
 from ..analysis import metrics
+from ..moore_search import families
 from ..render3D import color
 from ..render3D.render import ColorMode, Scene, cut_if_dense, cut_octant
 from ..rulesets import (boundary_growth, deposition, double_spacetime as dst, hierarchy, lattice_gas, life,
                         lwd, octaves, triplanar as tri, wolfram)
 from . import (cityscape as city, deposition_shells as shells, double_spacetime as dst_study,
-               legacy_scenes, octave_mixes, saved, triplanar as tri_study)
+               hierarchy_designs, legacy_scenes, octave_mixes, saved, triplanar as tri_study)
 
 SCENES = {}
 
@@ -368,17 +369,18 @@ def hierarchy_sg0(seed=0, size=None):
 
 @scene
 def hierarchy_moore(seed=0, size=None, banks=None, states_rng=None):
-    """Non-totalistic (512-bit) hierarchy: slow coarse layers, edge-of-chaos fine layer,
-    uniform random start.  The rules are one draw from the old rule families
-    (legacy_scenes.py) until this is translated; `seed` picks the start."""
+    """Non-totalistic (512-bit) hierarchy: territories on the coarse layers, froth on the
+    fine one (hierarchy_designs.ROLES), uniform random start.  `legacy:hierarchy_moore` is the
+    draw from the older families this was designed with."""
     n = size or 160
     rng = np.random.default_rng(seed)
     scales = hierarchy.pow2_scales(4)
-    if banks is None:
-        banks = legacy_scenes.banks('hierarchy_moore')
-        states_rng = legacy_scenes.get('hierarchy_moore')['build']['states_rng'] if seed == 0 else rng.bit_generator.state
+
+    def draw():
+        return [families.draw_plan([hierarchy_designs.ROLES['territory' if i else 'froth']] *
+                                           hierarchy.n_contexts(i, 4), rng) for i in range(4)]
     info = {}
-    banks = _tables(info, banks, None, rng, states_rng)
+    banks = _tables(info, banks, draw, rng, states_rng)
     ca = hierarchy.HierarchicalCA(hierarchy.make_layers(banks, scales),
                                   hierarchy.random_states(n, scales, 2, rng))
     return _run_scene(ca, n, cut=True, info=info)

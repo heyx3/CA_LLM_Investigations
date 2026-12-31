@@ -2,7 +2,7 @@
 
 How a Moore rule is written by hand for a desired effect, as the hierarchy kinds in
 `ca3d/studies/hierarchy_kinds.py` do (`built_table` and the functions it calls). The
-pool families (`studies/ordered_families.py`) are selected on random soups; a hand-built
+pool families (`moore_search/families.py`) are selected on random soups; a hand-built
 rule instead does one known thing to a territory at every update, which is what a
 coarse layer that shapes a scene usually needs.
 

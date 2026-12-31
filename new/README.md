@@ -24,12 +24,13 @@ python -m venv .venv
 ```
 
 The rule pools come ready in `data/rule_pools.npz`. After changing a family in
-`studies/ordered_families.py`, rebuild them from the results of a wide search (see "A bigger
+`moore_search/families.py`, rebuild them from the results of a wide search (see "A bigger
 rule database") with `python scripts/search_rules.py pools`.
 
-Scenes made with the ten rule families used before (`dead`, `static`, `complex`...) are being
-translated one by one (so far the cityscape). Until then `studies/legacy_scenes.py` rebuilds them from their exact
-rules, and drawing new variants of them raises an error that says so.
+Hierarchical scenes give each bank slot a *role* (`sky`, `pillars`, `blocks`...), a part of one of the
+families (`ROLES` in `studies/hierarchy_designs.py`). They were designed with ten older families
+(`dead`, `static`, `complex`...); `studies/legacy_scenes.py` rebuilds those versions exactly, e.g.
+`python scripts/render_scene.py legacy:kind_woven_0`.
 
 ## Layout
 
@@ -38,8 +39,8 @@ rules, and drawing new variants of them raises an error that says so.
 Suggested reading order: `rules`, `wolfram`, `life`, `hierarchy`, then `studies/cityscape`.
 
 Each package only imports the ones before it: `rulesets` (the CAs themselves) ←
-`analysis` (general measures and search tools) ← `studies` (particular CAs analysed in
-depth, and the finds). `render3D` (volumes to pictures) imports nothing else from
+`analysis` (general measures and search tools) ← `moore_search` (the wide search for 2D
+Moore rules, and their families) ← `studies` (particular CAs analysed in depth, and the finds). `render3D` (volumes to pictures) imports nothing else from
 `ca3d`, so any of them may use it.
 
 **`ca3d/rulesets/`**: the cellular automata: engines and rule tables, with no
@@ -76,17 +77,25 @@ knowledge of any analysis.
 | `banks.py` | rule banks measured on their own: a census of any rule set (every life-like rule, say) from fixed starts, kept as a table and queried by family |
 | `influence.py` | hierarchy coupling tests: pinning, one-cell perturbation, pattern traffic, uniform vs effective parent sensitivity, XOR coupling |
 
+**`ca3d/moore_search/`**: the wide search for 512-entry Moore rules, and the rules scenes draw from
+(see "A bigger rule database").
+
+| module | what it is |
+| --- | --- |
+| `families.py` | the five families of 512-entry Moore rules (loop, drift, level, unstable, wacky), tested in that order so that each rule has exactly one; each family's own parameters; and the pools scenes draw from, by family and range of parameters |
+| `search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, tries steered toward rare rules, the metrics rules are told apart by, and `Settings`, its judgement calls |
+| `database.py` | choosing which of those rules to keep: an even spread over the cells of each family's parameters, to a given size, with narrow steps where more rules are wanted (`families.CELL_STEPS`); `Choices` holds its other judgement calls |
+| `report.py` | renders of a database: a sheet per family, sweeping its parameters |
+| `cpp_export.py` | a database and its parameters as C++ source, with functions to look rules up |
+
 **`ca3d/studies/`**: particular CAs analysed in depth, and what was found. A module
 specific to one kind of CA is named after it.
 
 | module | what it is |
 | --- | --- |
-| `ordered_families.py` | the five families of 512-entry Moore rules (loop, drift, level, unstable, wacky), tested in that order so that each rule has exactly one; each family's own parameters; and the pools scenes draw from, by family and range of parameters |
-| `rule_search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, tries steered toward rare rules, the metrics rules are told apart by, and `Settings`, its judgement calls |
-| `rule_database.py` | choosing which of those rules to keep: an even spread over the cells of each family's parameters, to a given size, with narrow steps where more rules are wanted (`ordered_families.CELL_STEPS`); `Choices` holds its other judgement calls |
 | `hierarchy_designs.py` | hierarchical CAs described by roles: a `Design` (the role of each bank slot, i.e. the family or part of one it draws from, scales, schedule, rotation, coarse start) and an `Instance` (one rule draw of it: exact tables and start seed), and the two conventions for turning seeds into tables and starts |
 | `cityscape.py` | the reference cityscape (its rule tables and `make`), its `DESIGN`, `draw_banks` for new rule sets in its style, context plans, measured profile, and the bands other hierarchies are judged by |
-| `legacy_scenes.py` | the scenes drawn from the ten older families, kept as exact rules, starts and schedules (`data/legacy_scenes.json`) until each is translated |
+| `legacy_scenes.py` | the scenes drawn from the ten older families, kept as exact rules, starts and schedules (`data/legacy_scenes.json`), to compare with |
 | `hierarchy_kinds.py` | new kinds of hierarchical scene (ziggurats, blooms, caves, helices, pagodas...): a hand-designed role for every layer, hand-built rule tables (`built_table`), a screen for boring draws, and the liked draws (`EXEMPLARS`) |
 | `line_volumes.py` | what the volumes grown from 1D CAs share: the 1D rule and its start (`Sheet`), the random-rule sampler and its screen, and the measures, bands and clustering features cubes are judged by |
 | `double_spacetime.py` | double space-time `Design`s (base rule, rows/columns, mutation, cascade), the survey of random designs, variants, and the designs on the result sheets with the ones picked, by exact settings |
@@ -163,7 +172,7 @@ database of any size:
 
 ```bash
 python scripts/search_rules.py search --hours 8      # Ctrl+C stops it early; run again to continue
-python scripts/search_rules.py prune --mb 10         # -> out/rule_search/database.npz and cpp/
+python scripts/search_rules.py prune --mb 10.5       # -> out/rule_search/database.npz and cpp/
 python scripts/search_rules.py report                # a sheet of renders per family
 python scripts/search_rules.py pools --count 6000    # the rules scenes draw from -> data/rule_pools.npz
 ```
@@ -181,11 +190,11 @@ toward. `--set steered=0` searches with the chains alone.
 
 The search saves everything that is not noise (told by an FFT: how far a rule's space-time
 spectrum is from flat). `prune` then shortlists rules from the saved measurements, runs those
-under the definitions in `ordered_families.py`, and deals a budget (the size of the C++ `.inl`)
+under the definitions in `moore_search/families.py`, and deals a budget (the size of the C++ `.inl`)
 over the parameters of each family. It favours large pieces (compactness) and, gently, sparse
 scenes, as the search does; it can be repeated at other sizes without searching again. How much is dealt where and
-every other judgement call is a named setting: see `Settings` in `rule_search.py` and
-`Choices` in `rule_database.py`, and `--set NAME=VALUE`. Only `pools` changes the pools that
+every other judgement call is a named setting: see `Settings` in `moore_search/search.py` and
+`Choices` in `moore_search/database.py`, and `--set NAME=VALUE`. Only `pools` changes the pools that
 scenes draw from (`data/rule_pools.npz`). Every command adds its timings and counts to
 `timing.txt` in the search folder.
 

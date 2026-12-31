@@ -7,7 +7,7 @@ fine layer 2**3 = 8 contexts.  The fine layer gives each context a rule for one 
 "sky" the fine layer empties, where they say "pillars" it freezes into them, where
 they say "texture" it stays sparse and moving.  The coarse layers run compact rules that
 barely change, so they lay out territories (and the coarsest one, districts).  Layer 0 starts
-from patchy blobs.  ROLES says which part of which rule family (ordered_families.py) each
+from patchy blobs.  ROLES says which part of which rule family (families.py) each
 role draws from.
 
 Two things are called "the cityscape", and they are kept apart:

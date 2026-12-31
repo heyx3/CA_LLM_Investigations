@@ -115,7 +115,7 @@ A **hierarchical** (or "multi-octave") CA is a stack of binary lattices at resol
   rule bank by 90° partway through. `RotateOnDensityLadder` turns each time the
   coarsest layer's density has climbed another `delta`, like rungs of a ladder.
 
-**Rule families** (`studies/ordered_families.py`) classify rules by behaviour rather than by
+**Rule families** (`moore_search/families.py`) classify rules by behaviour rather than by
 table. They are tested in this order, and a rule belongs to the first it passes:
 
 | family | behaviour | parameters |
@@ -135,7 +135,7 @@ table. They are tested in this order, and a rule belongs to the first it passes:
 | speed | cells moved per step |
 | settling | share of cells that stay the same from step to step in the long run: 1 has come to rest |
 | regrowth | density reached from a sparse start: whether the scene comes back once cleared |
-| friendly | share of cells still active in the **handover test**, where the rule takes over the streets between standing blocks of another rule, as a bank does in a city |
+| friendly | share of cells still active in the **handover test**, where the rule takes over the streets between standing blocks of another rule, as a bank does in a city; for level, averaged with the share of the streets **swept** over at any time between blocks that never rest, so that thin bars flying across count for their whole path |
 
 The **pools** (`data/rule_pools.npz`) hold a few thousand rules of every family with their
 parameters, chosen from the wide search of section 8, for drawing "some rule of this family"
@@ -159,22 +159,24 @@ parameters. The cityscape gives each of the fine layer's 8 contexts one of three
 | territory | `loop`, almost frozen, sparse, larger pieces | coarse layers: where each role applies | slow |
 | district | the same, but dense | the coarsest layer | slow |
 
-**The older families.** The hierarchical scenes were designed with ten other families, and
-are being translated one by one (so far the cityscape). `studies/legacy_scenes.py` keeps
-their exact rules, labelled with the old names:
+The other hierarchical scenes share a wider set of roles (`hierarchy_designs.ROLES`). They were
+designed with ten older families, and each role does the job of one:
 
-| old family | behaviour | what it does in the volume |
-| --- | --- | --- |
-| dead | density → 0 from a dense start | empty sky, carves voids |
-| static | freezes at mid density | pillars |
-| complex | partial damage spreading, sparse | ragged texture, horizontal streaks |
-| slow | compact and slowly changing | used by the coarse layers |
-| edge | partial damage spreading, mid density | edge-of-chaos rules (older configurations) |
-| erode | from a dense start, decays slowly but is still there | tapering material |
-| grow | from a sparse start, fills compact regions, then settles | solid blocks filling a territory |
-| drift | patterns translate | slanted struts |
-| frozen | compact, stops changing | coarse layers: a fixed layout |
-| glide | compact and translating | coarse layers: leaning structure |
+| role | drawn from | what it does in the volume | older family |
+| --- | --- | --- | --- |
+| sky | `level`, density near 0, very low friendly | empty sky, carves voids | dead |
+| pillars | `loop`, frozen, fine-grained, some regrowth | pillars | static |
+| texture | `level`, sparse, with some change | ragged texture, horizontal streaks | complex |
+| froth | `level`, mid density, fine-grained, never at rest, friendly | churning masses | edge |
+| wisps | `level`, very sparse, at rest | tapering material | erode |
+| blocks | `loop`, almost frozen, dense, high regrowth | blocks filling a territory | grow |
+| rock | `level`, nearly full, at rest | nearly solid ground | grow (its densest) |
+| rods | `drift`, small pieces | slanted struts | drift |
+| territory | `loop`, almost frozen, larger pieces | coarse layers: where each role applies | slow |
+| fixed | the same, but frozen | coarse layers: a fixed layout | frozen |
+| sliding | `drift`, larger pieces | coarse layers: leaning structure | glide |
+
+`studies/legacy_scenes.py` rebuilds the scenes exactly as drawn from the older families.
 
 The **reference cityscape** is one draw from the old pools, kept as its 15 rule tables
 (`cityscape.REFERENCE_BANKS`, each written as a B/S rule plus the few table entries
@@ -275,23 +277,23 @@ slow; partial damage *and* mid density).
   works better than maximising anything.
 * `search.sweep` builds and measures every combination of parameters and seeds. Run
   several seeds: the spread between rule draws can be as large as the effect studied.
-* A **chain** (`studies/rule_search.py`) is a walk through rule space: change the current
+* A **chain** (`moore_search/search.py`) is a walk through rule space: change the current
   rule with a random **operator**, and move there if the result still behaves. Because
   each step is tested, a chain gets much further from where it started than one big
   random change could.
 * An **orbit** is a set of table entries that rotations and mirrors turn into each other;
   a rule that gives one answer per orbit has that symmetry.
-* The **pattern score** (`rule_search.pattern_score`) tells noise from structure: the
+* The **pattern score** (`search.pattern_score`) tells noise from structure: the
   spectral flatness of a rule's space-time, from an FFT. White noise has equal power at
   every frequency and scores 0; any repeated or slanted arrangement scores higher.
-* A **cell** (`ordered_families.cells`) is one family's rules within one step of each of
+* A **cell** (`families.cells`) is one family's rules within one step of each of
   its parameters. The search spreads its chains over them, and rules are kept so that every cell gets a similar number, not in proportion
   to how common they are; uneven steps give some ranges more.
-* **Steered** tries (`rule_search.Archive`) start from a known rule in one of the cells with the
+* **Steered** tries (`search.Archive`) start from a known rule in one of the cells with the
   fewest rules, instead of from wherever a chain has got to, and learn which operators lead
   from each family to such cells. Where a change starts matters far more than which operator
   makes it: rare rules are mostly found next to other rare rules.
-* A **flashing** rule (`rule_search.is_flashing`) switches much of the lattice on and off
+* A **flashing** rule (`search.is_flashing`) switches much of the lattice on and off
   together. Its density looks moderate only on average, and its pieces large only because
   almost everything is one piece, so searches that aim at a parameter drift toward such rules.
   They are kept when found, but nothing starts from them.

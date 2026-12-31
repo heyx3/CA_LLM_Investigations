@@ -26,9 +26,10 @@ import numpy as np
 from ..analysis import dynamics, influence, metrics, search
 from ..analysis.dynamics import Assay
 from ..analysis.search import Criterion, Pipeline, Stage, Table
+from ..moore_search import families
 from ..rulesets import (deposition, double_spacetime as dst, hierarchy, initial, lattice_gas as lgca, life,
                         lwd, octaves, post_effects, triplanar, wolfram)
-from . import cityscape, ordered_families
+from . import cityscape
 from .hierarchy_designs import DrawLog
 
 EXPERIMENTS = {}
@@ -59,7 +60,7 @@ def _timed(fn):
 # ---------------------------------------------------------------- recorded rules
 # What the replays below reproduce: the family criteria and B/S rule lists as recorded
 # when the original rule pools were built.  They are copied here, not read from
-# studies.ordered_families, so the families can change without changing what is replayed.
+# moore_search.families, so the families can change without changing what is replayed.
 
 RECORDED_DENSE = Assay(p0=0.85, burn=45)      # dense soup: dead and static are judged from it
 RECORDED_COIN = Assay(init='coin')            # fair-coin soup: slow is judged from it
@@ -439,8 +440,8 @@ def _ablation_ca(divs, plan, n, seed=3, plan_seed=77, draws=None, key=None):
     def draw():
         banks = [None] * L
         for i in range(L - 1, 0, -1):
-            banks[i] = ordered_families.draw_plan([cityscape.ROLES[coarse[i - 1]]] * 2 ** (L - 1 - i), rng)
-        banks[0] = ordered_families.draw_plan([cityscape.ROLES[r] for r in plan], _rng(plan_seed))
+            banks[i] = families.draw_plan([cityscape.ROLES[coarse[i - 1]]] * 2 ** (L - 1 - i), rng)
+        banks[0] = families.draw_plan([cityscape.ROLES[r] for r in plan], _rng(plan_seed))
         return banks
     if draws is None:
         banks = draw()

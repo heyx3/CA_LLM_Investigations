@@ -50,9 +50,9 @@ def _deposition_rule(rng):
 
 
 def _moore_rule(rng):
-    from . import ordered_families
+    from ..moore_search import families
     while True:
-        table = ordered_families.pick(str(rng.choice(ordered_families.FAMILIES)), rng)
+        table = families.pick(str(rng.choice(families.FAMILIES)), rng)
         if not table[0]:
             break
     return ext.MooreTable(ext.life.format_bank(table))

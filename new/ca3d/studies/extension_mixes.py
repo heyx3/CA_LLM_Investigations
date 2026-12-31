@@ -31,9 +31,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..moore_search.families import FAMILIES, pick
 from ..rulesets import extensions as ext
 from ..rulesets.boundaries import Constant
-from .ordered_families import FAMILIES, pick
 
 
 def _triplanar(name):

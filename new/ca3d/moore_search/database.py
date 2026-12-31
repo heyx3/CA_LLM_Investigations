@@ -1,16 +1,16 @@
-"""Choosing which of the rules found by rule_search.py to keep, by the families of
-ordered_families.py.
+"""Choosing which of the rules found by search.py to keep, by the families of
+families.py.
 
 A search saves far more rules than anyone wants to ship: nearly every rule it tries, with
 measurements.  This picks a set number, spread over what each family can do:
 
-  shortlist   guess each rule's family and parameters from the saved measurements (rule_search.guess),
+  shortlist   guess each rule's family and parameters from the saved measurements (search.guess),
               and deal the budget (times `oversample`) over the cells of the guesses
-  judge       run the shortlist under the real definitions (ordered_families.judge).  Slow,
+  judge       run the shortlist under the real definitions (families.judge).  Slow,
               so the results are kept in the search folder and only new rules are run
   choose      deal the exact budget over the cells of the real parameters
 
-A cell is one family's rules within one step of each of its parameters (ordered_families.cells).
+A cell is one family's rules within one step of each of its parameters (families.cells).
 Every cell gets the same number of rules, or all it has if that is fewer.  Within a cell, each
 pick is the rule least like those already picked (`spread`).
 
@@ -24,13 +24,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ordered_families as of
-from . import rule_search as rs
+from . import families, search
 
 
 @dataclass(frozen=True)
 class Choices:
-    """The judgement calls in choosing rules, besides ordered_families.CELL_STEPS.  None of these has been tuned."""
+    """The judgement calls in choosing rules, besides families.CELL_STEPS.  None of these has been tuned."""
     noise_below: float = 0.25       # a rule with a lower pattern score is noise,
     noise_weight: float = 0.1       # and cells of noise get this many times a normal cell's share
     oversample: float = 3.0         # rules judged for every rule wanted
@@ -42,10 +41,10 @@ def _keys(packed):
 
 
 def judged(packed, folder, jobs=None, log=print, batch=32, save_every=100):
-    """ordered_families.judge of every table, on `jobs` processes, reusing and adding to the
+    """families.judge of every table, on `jobs` processes, reusing and adding to the
     results kept in `folder`/judged.npz while the definitions stay the same.  Ctrl+C saves
     what has been judged, then passes on."""
-    path, recipe = Path(folder) / 'judged.npz', of.recipe()
+    path, recipe = Path(folder) / 'judged.npz', families.recipe()
     have = None
     if path.exists():
         with np.load(path) as data:
@@ -58,15 +57,15 @@ def judged(packed, folder, jobs=None, log=print, batch=32, save_every=100):
         nonlocal have
         parts = ([] if have is None else [have]) + done
         have = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
-        rs._write(path, {'recipe': np.array(recipe), **have})
+        search._write(path, {'recipe': np.array(recipe), **have})
     if len(missing):
         began = time.time()
         batches = [missing[i:i + batch] for i in range(0, len(missing), batch)]
         done = []
         pool = ProcessPoolExecutor(max(1, (os.cpu_count() or 3) - 2) if jobs is None else jobs)
         try:
-            with rs.deaf_to_ctrl_c():
-                results = pool.map(of.judge, batches)
+            with search.deaf_to_ctrl_c():
+                results = pool.map(families.judge, batches)
             for i, (tables, result) in enumerate(zip(batches, results)):
                 done.append({'tables': tables, **result})
                 if len(done) == save_every:
@@ -152,8 +151,8 @@ def thin(keys, most, rng):
 def choose(family, parameters, values, count, choices, rng, most=4000):
     """Indices of about `count` rules (see the module docstring).  `values` are their saved
     METRICS.  A crowded cell is first cut to `most` rules (or ten times its even share)."""
-    noise = rs.is_noise(values, choices.noise_below)
-    keys = of.cells(family, parameters) * 2 + noise
+    noise = search.is_noise(values, choices.noise_below)
+    keys = families.cells(family, parameters) * 2 + noise
     rows = thin(keys, max(most, 10 * count // len(np.unique(keys))), rng)
     found, at = np.unique(keys[rows], return_inverse=True)
     sizes = np.bincount(at)
@@ -180,35 +179,35 @@ def stopwatch(log):
 def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print):
     """Choose about `count` of the rules a search saved in `folder`.  Returns {'tables'
     bit-packed, 'family' numbers into FAMILIES, 'from dense', 'parameters' (N, ALL_PARAMETERS),
-    'metrics' (rule_search.METRICS), 'source'}, by family and then density.  `count` may be a
+    'metrics' (search.METRICS), 'source'}, by family and then density.  `count` may be a
     function of some bit-packed tables."""
     rng, lap = np.random.default_rng(seed), stopwatch(log)
-    found = rs.load_found(folder)
+    found = search.load_found(folder)
     lap(f'loading: {len(found["tables"]):,} different rules found')
     count = count if isinstance(count, int) else count(found['tables'][:5000])
     chunks = np.array_split(found['values'], len(found['values']) // 500_000 + 1)       # guessing needs room
-    guessed, rough = (np.concatenate(x) for x in zip(*map(rs.guess, chunks)))
+    guessed, rough = (np.concatenate(x) for x in zip(*map(search.guess, chunks)))
     short = np.sort(choose(guessed, rough, found['values'], int(count * choices.oversample), choices, rng))
     lap(f'shortlisting: {len(short):,} rules')
     result = judged(found['tables'][short], folder, jobs, log)
     lap('judging')
     family, parameters, values = result['family'], result['parameters'], found['values'][short]
     chosen = choose(family, parameters, values, count, choices, rng)
-    chosen = chosen[np.lexsort([parameters[chosen, of.ALL_PARAMETERS.index('density')], family[chosen]])]
+    chosen = chosen[np.lexsort([parameters[chosen, families.ALL_PARAMETERS.index('density')], family[chosen]])]
     lap(f'choosing: {len(chosen):,} rules of {count:,} wanted')
     log(f'  {"":10}{"guessed":>12}{"shortlist":>12}{"guess right":>12}{"judged so":>12}{"chosen":>10}{"cells":>8}')
-    for f, name in enumerate(of.FAMILIES):
+    for f, name in enumerate(families.FAMILIES):
         mine, tried = chosen[family[chosen] == f], guessed[short] == f
         log(f'  {name:10}{(guessed == f).sum():12,}{tried.sum():12,}{(family[tried] == f).mean() if tried.any() else 0:12.0%}'
-            f'{(family == f).sum():12,}{len(mine):10,}{len(np.unique(of.cells(family[mine], parameters[mine]))):8,}')
+            f'{(family == f).sum():12,}{len(mine):10,}{len(np.unique(families.cells(family[mine], parameters[mine]))):8,}')
     return {'tables': result['tables'][chosen], 'family': family[chosen], 'from dense': result['from dense'][chosen],
             'parameters': parameters[chosen], 'metrics': values[chosen], 'source': found['source'][short][chosen]}
 
 
 def save(path, database, choices=Choices()):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    rs._write(Path(path), {**database, 'families': np.array(of.FAMILIES), 'parameter_names': np.array(of.ALL_PARAMETERS),
-                           'family_tooltips': np.array([of.FAMILY_TOOLTIPS[f] for f in of.FAMILIES]),
-                           'parameter_tooltips': np.array([[of.PARAMETERS[f].get(p, '') for p in of.ALL_PARAMETERS] for f in of.FAMILIES]),
-                           'metric_names': np.array(rs.METRICS),
-                           'recipe': np.array(f'{choices}\n{of.CELL_STEPS}\n{of.recipe()}')})
+    search._write(Path(path), {**database, 'families': np.array(families.FAMILIES), 'parameter_names': np.array(families.ALL_PARAMETERS),
+                           'family_tooltips': np.array([families.FAMILY_TOOLTIPS[f] for f in families.FAMILIES]),
+                           'parameter_tooltips': np.array([[families.PARAMETERS[f].get(p, '') for p in families.ALL_PARAMETERS] for f in families.FAMILIES]),
+                           'metric_names': np.array(search.METRICS),
+                           'recipe': np.array(f'{choices}\n{families.CELL_STEPS}\n{families.recipe()}')})
