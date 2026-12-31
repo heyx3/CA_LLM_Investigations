@@ -15,7 +15,7 @@ from ca3d.studies import (cityscape, experiments, hierarchy_designs, hierarchy_k
 from ca3d.studies import double_spacetime as double_spacetime_study, triplanar as triplanar_study
 
 
-@pytest.mark.parametrize('name', ['cityscape_ladder', 'cityscape_twin', 'hierarchy_moore', 'kind_caves_0'])
+@pytest.mark.parametrize('name', ['cityscape_ladder', 'cityscape_twin', 'kind_caves_0', 'kind_unpredictable_0'])
 def test_legacy_scenes_rebuild_exactly(name):
     # one of each way of building them
     assert legacy_scenes.digest(legacy_scenes.volume(name)) == legacy_scenes.get(name)['sha1']
@@ -180,7 +180,7 @@ def test_pool_drawing_experiments_replay_their_rulesets(name):
     assert len(experiments.EXPERIMENTS[name](quick=True, log=quiet, rulesets=legacy)['runs']) == len(first['runs'])
 
 
-@pytest.mark.parametrize('name', ['hierarchy_random', 'hierarchy_moore', 'cityscape_twin', 'octave_mix'])
+@pytest.mark.parametrize('name', ['hierarchy_random', 'cityscape_twin', 'octave_mix'])
 def test_randomised_scenes_rebuild_from_their_tables(name):
     first = scenes.SCENES[name](size=32)
     given = {k: first.info[k] for k in ('banks', 'states_rng', 'plan') if k in first.info}

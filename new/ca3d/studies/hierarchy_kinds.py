@@ -55,9 +55,9 @@ where they are fed material are kept out of sky) but give the layers other jobs:
             basketwork texture
   organic   count rules (born with 3 live neighbours, survive with 6) round the
             fronts: rounded mounds, domes, hollow vessels and grottos
-  grammar  every slot of every layer drawn from a role vocabulary (coarse:
+  unpredictable  every slot of every layer drawn from a role vocabulary (coarse:
             territory, fixed, sliding, blocks, wisps, rods; fine: at least two void-makers and two
-            structure-makers): the wildcard
+            structure-makers): the wildcard, good and bad draws alike
 
 Hand-built rules (`built_table`).  Ziggurat, bloom, shear, strata and caves each need a
 coarse layer that does one geometric thing to its territories at every update.  The
@@ -1313,7 +1313,7 @@ FINE_BUILD = ('pillars', 'pillars', 'blocks', 'froth')
 FINE_ANY = ('sky', 'pillars', 'texture', 'froth', 'wisps', 'blocks', 'rods')
 
 
-def grammar(rng):
+def unpredictable(rng):
     """The wildcard: no designed roles, only constraints on the vocabulary.  Every
     slot of every coarse layer draws its own role from COARSE_VOCAB (territory twice
     as often; fixed, sliding, blocks, wisps, rods), so each coarse layer can behave
@@ -1336,7 +1336,7 @@ def grammar(rng):
 
 
 KINDS = {f.__name__: f for f in (rinds, ziggurat, bloom, shear, strata, woven, caves, helix, switchback,
-                                          pagoda, shells, terraces, rings, truss, basket, organic, grammar)}
+                                          pagoda, shells, terraces, rings, truss, basket, organic, unpredictable)}
 
 
 # ---------------------------------------------------------------- draws and runs

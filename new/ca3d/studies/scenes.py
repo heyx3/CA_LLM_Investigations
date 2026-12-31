@@ -8,7 +8,7 @@ the recipe's default.  Parameters are the configurations that gave the best resu
     scene = scenes.SCENES['cityscape'](seed=3)
     image = scene.render()
 
-Randomised recipes (hierarchy_random, hierarchy_moore, cityscape_twin) record the rule
+Randomised recipes (hierarchy_random, cityscape_twin) record the rule
 tables they used in scene.info['banks'] and take them back with banks=..., together
 with info['states_rng'] (states_rng=...) where the start states come from the same
 generator, so a render can be repeated whatever the pools hold by then; octave_mix
@@ -26,13 +26,12 @@ from dataclasses import replace
 import numpy as np
 
 from ..analysis import metrics
-from ..moore_search import families
 from ..render3D import color
 from ..render3D.render import ColorMode, Scene, cut_if_dense, cut_octant
 from ..rulesets import (boundary_growth, deposition, double_spacetime as dst, hierarchy, lattice_gas, life,
                         lwd, octaves, triplanar as tri, wolfram)
 from . import (cityscape as city, deposition_shells as shells, double_spacetime as dst_study,
-               hierarchy_designs, legacy_scenes, octave_mixes, saved, triplanar as tri_study)
+               legacy_scenes, octave_mixes, saved, triplanar as tri_study)
 
 SCENES = {}
 
@@ -365,25 +364,6 @@ def hierarchy_sg0(seed=0, size=None):
     ca = hierarchy.HierarchicalCA(hierarchy.make_layers(banks, scales),
                                   hierarchy.random_states(n, scales, 2, rng), 'totalistic')
     return _run_scene(ca, n, cut=True)
-
-
-@scene
-def hierarchy_moore(seed=0, size=None, banks=None, states_rng=None):
-    """Non-totalistic (512-bit) hierarchy: territories on the coarse layers, froth on the
-    fine one (hierarchy_designs.ROLES), uniform random start.  `legacy:hierarchy_moore` is the
-    draw from the older families this was designed with."""
-    n = size or 160
-    rng = np.random.default_rng(seed)
-    scales = hierarchy.pow2_scales(4)
-
-    def draw():
-        return [families.draw_plan([hierarchy_designs.ROLES['territory' if i else 'froth']] *
-                                           hierarchy.n_contexts(i, 4), rng) for i in range(4)]
-    info = {}
-    banks = _tables(info, banks, draw, rng, states_rng)
-    ca = hierarchy.HierarchicalCA(hierarchy.make_layers(banks, scales),
-                                  hierarchy.random_states(n, scales, 2, rng))
-    return _run_scene(ca, n, cut=True, info=info)
 
 
 @scene
