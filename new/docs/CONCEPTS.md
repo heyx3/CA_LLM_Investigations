@@ -123,12 +123,12 @@ table. They are tested in this order, and a rule belongs to the first it passes:
 | loop | the scene repeats exactly, frozen or blinking | blinking, density, compactness, regrowth |
 | drift | patterns translate, making slanted shapes | heading, speed, density, compactness |
 | level | ends at about the same density from any start: 0 is reliably empty, 1 full | density, settling, compactness, friendly |
-| unstable | dies out from a dense start, and usually from a sparse one; survives in between | friendly, density, compactness |
+| unstable | dies out from a dense start, usually at once, unless living material beside it grows back in; usually survives from a medium one, and may die out, stay sparse or grow from a sparse one | friendly, stability, vigor, compactness |
 | wacky | everything else | settling, density, compactness |
 
 | parameter | meaning |
 | --- | --- |
-| density | share of cells alive once settled; for unstable, the starting density it survives best from |
+| density | share of cells alive once settled |
 | compactness | size of the pieces, corrected for density: 0 or less looks like noise or a fine weave, 0.4 and up like solid pieces |
 | blinking | share of the occupied cells that blink: 0 is frozen, 1 is all flashing |
 | heading | the way patterns move: 0 is along an axis, 1 along a diagonal, and 0.5 is two cells one way for each one the other |
@@ -136,6 +136,8 @@ table. They are tested in this order, and a rule belongs to the first it passes:
 | settling | share of cells that stay the same from step to step in the long run: 1 has come to rest |
 | regrowth | density reached from a sparse start: whether the scene comes back once cleared |
 | friendly | share of cells still active in the **handover test**, where the rule takes over the streets between standing blocks of another rule, as a bank does in a city; for level, averaged with the share of the streets **swept** over at any time between blocks that never rest, so that thin bars flying across count for their whole path |
+| stability | the densest start the rule survives: from denser ones it collapses |
+| vigor | 1 minus the sparsest start it survives: near 1 it grows from a few cells, at 0.5 it needs half the lattice filled; a few thin pillars left standing are not survival |
 
 The **pools** (`data/rule_pools.npz`) hold a few thousand rules of every family with their
 parameters, chosen from the wide search of section 8, for drawing "some rule of this family"
