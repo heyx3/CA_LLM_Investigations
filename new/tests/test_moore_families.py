@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from ca3d.analysis.dynamics import Assay
-from ca3d.moore_search import cpp_export, database, families, search
+from ca3d.moore_search import cpp_export, database, families, report, search
 from ca3d.rulesets import life
 
 # fine banks of the reference cityscape that freeze
@@ -165,15 +165,27 @@ def test_pick_near_draws_from_the_closest():
             families.pick_near(family, rng, **bad)
 
 
-def test_unstable_density_is_the_start_it_survives_from():
-    """More is left from that start than from a sparse or a dense one, and seeds agree on it."""
-    tables = families.load_pools()['unstable'][::12]
-    density = families.load_parameters()['unstable']['density'][::12]
-    assert np.allclose(families.ideal_density(tables), density, atol=1e-6)
-    assert np.abs(families.ideal_density(tables, seed=2) - density).mean() < 0.04
-    sparse, middle, dense = (Assay(n=96, steps=100, p0=p, seed=3).run(families.MOORE, tables).final.mean()
-                             for p in (0.05, float(np.median(density)), 0.85))
-    assert middle > 3 * max(sparse, dense)
+def test_stability_and_vigor_are_the_ends_of_what_a_rule_survives():
+    """The pools' values are measured again exactly, another seed agrees, and starts that only stable
+    or only vigorous rules should survive tell them from the others."""
+    tables, stored = families.load_pools()['unstable'], families.load_parameters()['unstable']
+    some = slice(None, None, max(1, len(tables) // 24))
+    for seed, close in ((1, 1e-6), (11, 0.06)):
+        for name, values in zip(('stability', 'vigor'), families.survival(tables[some], seed)):
+            assert np.abs(values - stored[name][some]).mean() < close, name
+    for name, p0 in (('stability', 0.75), ('vigor', 0.1)):
+        order = np.argsort(stored[name])
+        low, high = ((Assay(n=96, steps=100, p0=p0, seed=3).run(families.MOORE, tables[rows]).final
+                      .mean(axis=(1, 2)) > families.SURVIVES).mean() for rows in (order[:24], order[-24:]))
+        assert low < 0.35 and high > 0.65, name
+
+
+def test_report_floods_the_near_half():
+    keeps = (np.arange(512) >> 8).astype(np.uint8)          # every cell stays as it is
+    record, half, at = report.grow(keeps, 0.3, flood=True), report.EDGE // 2, report.FLOOD_STEP
+    before, after = record[..., at - 1], record[..., at]
+    assert np.array_equal(before[:half], after[:half]) and (after[half:] >= before[half:]).all()
+    assert before.mean() == pytest.approx(0.3, abs=0.03) and after[half:].mean() == pytest.approx(0.85, abs=0.03)
 
 
 def test_everything_has_a_tooltip():

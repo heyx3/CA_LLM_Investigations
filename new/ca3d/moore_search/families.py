@@ -11,8 +11,7 @@ Every rule belongs to the first family whose test it passes, from specific to ge
 Members of a family differ in its PARAMETERS:
 
   density      mean density once settled, from a half-full start (for loop, from whichever
-               start it loops from; for level, the mean of the three starts).  For unstable, the
-               starting density it survives best from instead (`ideal_density`)
+               start it loops from; for level, the mean of the three starts)
   compactness  share of cells whose 3x3 block is uniform, beyond what chance gives at that
                density: 0 or less looks like noise or a fine weave, 0.4 and up like solid
                pieces, and few rules pass 0.8
@@ -31,6 +30,9 @@ Members of a family differ in its PARAMETERS:
                the share of the streets swept over at any time, between buildings that never rest:
                otherwise a rule that clears its ground yet lets thin bars fly across it, which are
                large in a scene, would score like one where nothing leaves the buildings
+  stability    the densest start a rule survives: from denser ones it collapses (`survival`)
+  vigor        1 minus the sparsest start it survives: near 1 it grows from a few cells, and at 0.5
+               it needs half the lattice filled.  A few thin pillars left standing are not survival
 
 Which way along its heading a drift rule moves is not a parameter: any rule can be turned or
 mirrored (rulesets/life.py, transform_moore_rules) to go another way.  That never changes the
@@ -71,8 +73,8 @@ FAMILY_TOOLTIPS = {
     'drift': 'Pushes structures across the grid (in 3D, produces a slope/leaning structure).',
     'level': 'These rulesets turn most initial states into the same kind of final state, with a near-constant density. '
              'Rules of density 0 reliably kill everything; rules of density 1 reliably fill everything.',
-    'unstable': 'In a highly-dense state it will swiftly collapse to low density; '
-                'in a low density state it will usually die out. In a medium-density state it is stable.',
+    'unstable': 'Collapses almost at once when very dense, and seldom recovers alone, but living material beside it '
+                'often grows back in. Medium densities usually last; sparse ones may die out, stay sparse or grow.',
     'wacky': 'A grab-bag of rules that fit no other family. Who knows what they do!',
 }
 _DENSITY = ' share of cells which stay alive once things have settled.'
@@ -102,7 +104,9 @@ PARAMETERS = {
         'friendly': _FRIENDLY_LEVEL},
     'unstable': {
         'friendly': _FRIENDLY,
-        'density': 'The starting density at which this rule is most stable. Much denser or sparser scenes tend to die out.',
+        'stability': 'How dense a scene can be before this rule makes it collapse.',
+        'vigor': 'How little material this rule needs to get going: near 1 it grows from a few cells, '
+                 'at 0.5 a scene less than half full dies out or is left with scraps.',
         'compactness': _COMPACTNESS},
     'wacky': {
         'settling': _SETTLING,
@@ -111,7 +115,7 @@ PARAMETERS = {
 }
 FAMILIES = tuple(PARAMETERS)
 ALL_PARAMETERS = tuple(dict.fromkeys(p for names in PARAMETERS.values() for p in names))
-VERSION = 6                     # bump after changing how something is measured
+VERSION = 7                     # bump after changing how something is measured
 
 STEPS, CYCLE = 100, 12          # run length; a loop repeats after CYCLE steps, so in 1, 2, 3, 4, 6 or 12
 STARTS = {'dense': Assay(n=96, steps=STEPS, p0=0.85), 'half': Assay(n=96, steps=STEPS, init='coin'),
@@ -124,7 +128,9 @@ DRIFTING = (0.02, 0.85)
 AGREES = 0.1                    # level: largest difference in final density between starts
 EMPTY = 0.02                    # unstable: density left from a dense start
 
-IDEAL_STARTS = tuple(i / 10 for i in range(1, 10))      # unstable: starting densities tried
+# unstable: the starting densities tried, and how much must be left for a start to count as survived
+SURVIVAL_STARTS = (0.01, 0.02, 0.035, *(i / 20 for i in range(1, 20)))
+SURVIVES = 0.05
 
 # The handover test.  The material is one of the reference cityscape's fine banks: its frozen
 # pattern has no isolated cells and is about 0.66 dense.
@@ -153,7 +159,8 @@ CELL_STEPS = {
     'settling': (0.2, 0.4, 0.6, 0.8, 0.9, 0.95, 0.995),
     'regrowth': (0.02, 0.1, 0.2, 0.35, 0.6),
     'friendly': (0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9),
-    ('unstable', 'density'): (0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65),                   # few are outside 0.35-0.65
+    'stability': (0.6, 0.68, 0.75, 0.8, 0.85),
+    'vigor': (0.6, 0.75, 0.9, 0.96, 0.985),                 # half of the rules found are above 0.95
     ('level', 'density'): (0.02, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.98),    # it aims for one: even steps
 }
 
@@ -170,7 +177,8 @@ def recipe():
     names = {f: tuple(p) for f, p in PARAMETERS.items()}
     # (the wording is older than the module's name; changing it would discard every saved judgement)
     return (f'ordered families v{VERSION}: {names}; {STARTS}; cycle {CYCLE}, repeats {REPEATS}, '
-            f'settled {SETTLED}, moves {MOVES}, drifting {DRIFTING}, agrees {AGREES}, empty {EMPTY}')
+            f'settled {SETTLED}, moves {MOVES}, drifting {DRIFTING}, agrees {AGREES}, empty {EMPTY}, '
+            f'survives {SURVIVES} from {SURVIVAL_STARTS}')
 
 
 def relative_compactness(compactness, density):
@@ -200,7 +208,7 @@ def motion(history, lag=6, reach=6):
 
 def measure(tables, seed=1):
     """{name: (B,) values} of 512-entry tables: everything `classify` and the parameters
-    need but 'friendly' and unstable's 'density', which are slow and which few rules need."""
+    need but 'friendly', 'stability' and 'vigor', which are slow and which few rules need."""
     tables = np.asarray(tables, np.uint8)
     out = {}
     for name, assay in STARTS.items():
@@ -271,13 +279,30 @@ def swept(tables):
     return (touched & streets).sum(axis=(1, 2)) / streets.sum()
 
 
-def ideal_density(tables, seed=1):
-    """(B,) the middle of the starting densities each rule survives from: the mean of IDEAL_STARTS,
-    weighted by the density left from each.  (The single best start is mostly luck: two seeds rarely
-    agree on it.)"""
-    left = np.array([Trial(MOORE, tables, replace(STARTS['dense'], p0=p, seed=seed, record_from=STEPS - CYCLE))
-                     .history[..., -CYCLE:].mean(axis=(1, 2, 3)) for p in IDEAL_STARTS])
-    return (left * np.array(IDEAL_STARTS)[:, None]).sum(axis=0) / np.maximum(left.sum(axis=0), 1e-9)
+def survival(tables, seed=1):
+    """(stability, vigor), (B,) each, of unstable rules: about the densest start each survives, and 1
+    minus the sparsest.
+
+    Each of SURVIVAL_STARTS stands for the densities nearest to it.  Counting up from the best
+    start, stability is where the range would end if all the densities survived were next to each
+    other; vigor is the same downward.  That way one lucky or unlucky start moves an edge only a
+    little, where looking for the first start that fails would let it decide.  A start survives if
+    SURVIVES is left, or half of what the best start leaves if that is less.  One that leaves
+    less counts for the square of its share of that, so the last scraps hardly count.  Both are means
+    of two random starts."""
+    starts = np.array(SURVIVAL_STARTS)
+    edges = np.r_[0, (starts[1:] + starts[:-1]) / 2, 1]
+    found = []
+    for s in (seed, seed + 1):                      # each run is judged by itself: a rule can die in one and fill the other
+        left = np.array([Trial(MOORE, tables, replace(STARTS['dense'], p0=p, seed=s, record_from=STEPS - CYCLE))
+                         .history[..., -CYCLE:].mean(axis=(1, 2, 3)) for p in SURVIVAL_STARTS])
+        # the dense start kills every unstable rule, so none is at its best from there or beyond
+        best = left[starts < STARTS['dense'].p0].argmax(axis=0)
+        enough = np.minimum(SURVIVES, np.maximum(left.max(axis=0), 1e-9) / 2)
+        survived = np.minimum(left / enough, 1) ** 2 * np.diff(edges)[:, None]
+        above = np.arange(len(starts))[:, None] >= best
+        found.append((edges[best] + (survived * above).sum(axis=0), 1 - edges[best] + (survived * ~above).sum(axis=0)))
+    return np.mean(found, axis=0)
 
 
 def _within(x, band):
@@ -308,7 +333,8 @@ def judge(packed, seed=1):
     (B, ALL_PARAMETERS), NaN where the rule's family does not have that one}."""
     tables = np.unpackbits(packed, axis=1, count=512)
     family, values = classify(measure(tables, seed))
-    values['friendly'] = np.full(len(tables), np.nan)
+    for name in ('friendly', 'stability', 'vigor'):
+        values[name] = np.full(len(tables), np.nan)
     has = np.array([[p in PARAMETERS[f] for p in ALL_PARAMETERS] for f in FAMILIES])[family]
     handed = has[:, ALL_PARAMETERS.index('friendly')]
     if handed.any():
@@ -318,7 +344,7 @@ def judge(packed, seed=1):
         values['friendly'][level] = (values['friendly'][level] + swept(tables[level])) / 2
     unstable = family == FAMILIES.index('unstable')
     if unstable.any():
-        values['density'][unstable] = ideal_density(tables[unstable], seed)
+        values['stability'][unstable], values['vigor'][unstable] = survival(tables[unstable], seed)
     parameters = np.where(has, np.column_stack([values[p] for p in ALL_PARAMETERS]), np.nan)
     return {'family': family.astype(np.uint8), 'from dense': values['from dense'], 'parameters': parameters.astype(np.float32)}
 

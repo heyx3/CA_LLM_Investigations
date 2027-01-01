@@ -179,8 +179,8 @@ def stopwatch(log):
 def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print):
     """Choose about `count` of the rules a search saved in `folder`.  Returns {'tables'
     bit-packed, 'family' numbers into FAMILIES, 'from dense', 'parameters' (N, ALL_PARAMETERS),
-    'metrics' (search.METRICS), 'source'}, by family and then density.  `count` may be a
-    function of some bit-packed tables."""
+    'metrics' (search.METRICS), 'source'}, by family and then density (unstable:
+    stability).  `count` may be a function of some bit-packed tables."""
     rng, lap = np.random.default_rng(seed), stopwatch(log)
     found = search.load_found(folder)
     lap(f'loading: {len(found["tables"]):,} different rules found')
@@ -193,7 +193,8 @@ def prune(folder, count, choices=Choices(), jobs=None, seed=0, log=print):
     lap('judging')
     family, parameters, values = result['family'], result['parameters'], found['values'][short]
     chosen = choose(family, parameters, values, count, choices, rng)
-    chosen = chosen[np.lexsort([parameters[chosen, families.ALL_PARAMETERS.index('density')], family[chosen]])]
+    density, stability = (parameters[chosen, families.ALL_PARAMETERS.index(p)] for p in ('density', 'stability'))
+    chosen = chosen[np.lexsort([np.where(np.isnan(density), stability, density), family[chosen]])]
     lap(f'choosing: {len(chosen):,} rules of {count:,} wanted')
     log(f'  {"":10}{"guessed":>12}{"shortlist":>12}{"guess right":>12}{"judged so":>12}{"chosen":>10}{"cells":>8}')
     for f, name in enumerate(families.FAMILIES):

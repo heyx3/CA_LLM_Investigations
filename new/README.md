@@ -85,7 +85,7 @@ knowledge of any analysis.
 | `families.py` | the five families of 512-entry Moore rules (loop, drift, level, unstable, wacky), tested in that order so that each rule has exactly one; each family's own parameters; and the pools scenes draw from, by family and range of parameters |
 | `search.py` | a long, wide search for Moore rules by many independent processes: rules made from nothing, chained operators, tries steered toward rare rules, the metrics rules are told apart by, and `Settings`, its judgement calls |
 | `database.py` | choosing which of those rules to keep: an even spread over the cells of each family's parameters, to a given size, with narrow steps where more rules are wanted (`families.CELL_STEPS`); `Choices` holds its other judgement calls |
-| `report.py` | renders of a database: a sheet per family, sweeping its parameters |
+| `report.py` | renders of a database: a sheet per family, sweeping its parameters; some families are rendered in special scenarios that exemplify them better |
 | `cpp_export.py` | a database and its parameters as C++ source, with functions to look rules up |
 
 **`ca3d/studies/`**: particular CAs analysed in depth, and what was found. A module

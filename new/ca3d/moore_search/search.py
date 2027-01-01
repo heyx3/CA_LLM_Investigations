@@ -369,8 +369,9 @@ def is_goal(values, settings=Settings()):
 def guess(values):
     """(family, parameters) as families.judge gives them, guessed from the saved
     METRICS.  'friendly' is guessed from how much stays active in a soup (its square root for level: a
-    fit to 22,000 judged rules, rank correlation 0.87), and unstable's 'density'
-    from how much of a sparse start is left (a fit to 1,700 judged rules, correlation 0.55)."""
+    fit to 22,000 judged rules, rank correlation 0.87), 'stability' from what is left of a half-full and
+    a dense start, and 'vigor' from what is left of a sparse one (fits to 800 unstable rules; on
+    others guessed to be unstable, the correlations are 0.4 and 0.8)."""
     v = {k: values[:, i].astype(np.float32) for k, i in M.items()}
     dense, half, sparse, change = v['density dense'], v['density half'], v['density sparse'], v['change']
     steady = (change < 0.01) | ((v['match 2'] > 0.9) & (v['match 2'] - v['match 1'] > 0.1))
@@ -380,12 +381,13 @@ def guess(values):
     score = np.maximum(np.clip(v['drift'], 0, 1), 1e-3)
     down, right = (np.rint(v[k] / score * 6) / 6 for k in ('moves down', 'moves right'))
     found = {'blinking': np.clip(change / np.maximum(half + change / 2, 1e-6), 0, 1),
-             'density': np.select([family == families.FAMILIES.index('level'), family == families.FAMILIES.index('unstable')],
-                                  [densities.mean(axis=0), 0.52 - 0.26 * sparse / np.maximum(sparse + half, 1e-6)], half),
+             'density': np.where(family == families.FAMILIES.index('level'), densities.mean(axis=0), half),
              'compactness': families.relative_compactness(v['compactness'], half),
              'heading': families.heading(down, right), 'speed': np.hypot(down, right), 'settling': 1 - change,
              'friendly': np.where(family == families.FAMILIES.index('level'), np.sqrt(v['settled']), v['settled']),
-             'regrowth': sparse}
+             'regrowth': sparse,
+             'stability': 0.66 + 0.15 * np.sqrt(half) + 0.58 * np.sqrt(np.minimum(dense, families.EMPTY)),
+             'vigor': 0.69 + 5.5 * np.minimum(sparse, families.SURVIVES)}
     has = np.array([[p in families.PARAMETERS[f] for p in families.ALL_PARAMETERS] for f in families.FAMILIES])[family]
     return family, np.where(has, np.column_stack([found[p] for p in families.ALL_PARAMETERS]), np.nan).astype(np.float32)
 
